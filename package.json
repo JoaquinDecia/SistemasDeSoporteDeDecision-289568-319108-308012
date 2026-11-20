@@ -11,7 +11,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate",
+    "test:int": "vitest run --config vitest.integration.config.mts"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",
