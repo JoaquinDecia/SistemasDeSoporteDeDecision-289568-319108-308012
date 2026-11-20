@@ -13,11 +13,13 @@
 1. Crear la rama desde `develop` actualizada: `git switch develop && git pull && git switch -c feat/13-catalogo`.
 2. Implementar con commits de una sola línea (ver abajo).
 3. Abrir un PR hacia `develop` con la plantilla del repositorio e incluir `Closes #<n>`.
-4. Otro integrante revisa y mergea.
+4. Correr la skill `code-review` sobre el PR, dejar el resultado como comentario y corregir los hallazgos en la misma rama.
+5. Mergear con **rebase** (sin merge commit, para conservar los commits de una línea) y borrar la rama.
+6. Recién entonces crear la rama de la issue siguiente desde `develop` actualizado. Las issues se trabajan de a una.
 
 ## Cierre de milestone
 
-Al completar todas las issues de un milestone se abre un PR de `develop` a `main`. Las GitHub Actions corren en ese PR y quedan como evidencia.
+Al completar todas las issues de un milestone se abre un PR de `develop` a `main`: uno por milestone, cinco en total (M1 a M5). Ese PR requiere la aprobación de otro integrante. Las GitHub Actions corren en ese PR y quedan como evidencia.
 
 ## Commits
 
