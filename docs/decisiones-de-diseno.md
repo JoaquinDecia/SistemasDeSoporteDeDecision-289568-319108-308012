@@ -35,6 +35,12 @@ Cada decisión se tomó eligiendo entre tres alternativas, comparadas por mérit
 | 25 | Diseño | Repository, Adapter y Strategy; SOLID, KISS y DRY | Vigente |
 | 26 | Proceso | Rama por issue → `develop`; `develop` → `main` por milestone | Vigente (modificada) |
 | 27 | Arquitectura | Carpetas mixtas: módulos por contexto + `shared` | Vigente |
+| 28 | Datos | Productos inactivos: importar y ocultar | Vigente |
+| 29 | Datos | `reserved_qty` como reservas externas fijas | Vigente |
+| 30 | Datos | Cobrar `current_price` y mostrar la oferta | Vigente |
+| 31 | Datos | Las tres relaciones del dataset, vía tools | Vigente |
+| 32 | Búsqueda | Embedding de un documento compuesto por producto | Vigente |
+| 33 | Datos / UI | Datos en inglés, aplicación en español | Vigente |
 
 ---
 
@@ -448,3 +454,93 @@ Cada decisión se tomó eligiendo entre tres alternativas, comparadas por mérit
 **Justificación.** Cada contexto queda junto y aislado, y lo transversal (cliente de base de datos, adaptador de Gemini, errores) vive una sola vez en `shared` (DRY). Las reglas de ESLint se expresan por patrones sobre esa estructura.
 
 **Trade-offs.** Hay que decidir caso a caso qué es transversal y qué pertenece a un contexto; `shared` no debe convertirse en un cajón de sastre.
+
+## 28. Productos inactivos: importar y ocultar
+
+**Problema.** El dataset tiene 17 productos con `active = false`, todos con stock y con 51 relaciones que apuntan a ellos. Hay que definir si existen en la aplicación y si se pueden vender.
+
+**Alternativas.**
+- *Importar y ocultar*: se importan con su flag; no aparecen en catálogo, búsqueda ni tools, y no se pueden comprar.
+- *No importarlos*: imposible mostrarlos por error, pero se pierde información de la cátedra y las relaciones hacia ellos quedan colgadas.
+- *Mostrar como discontinuados*: visibles sin botón de compra, ofreciendo sus alternativas; mezcla en el catálogo productos que no se venden.
+
+**Decisión.** Importarlos con su estado y excluirlos en los repositorios del catálogo de todo lo que ve o usa el usuario y el asistente.
+
+**Justificación.** Se conserva el dato original y ninguna referencia se rompe; el filtro vive en un solo lugar y se cubre con tests.
+
+**Trade-offs.** Cada consulta nueva del catálogo debe pasar por ese filtro; un olvido mostraría un producto inactivo.
+
+## 29. `reserved_qty`: reservas externas fijas
+
+**Problema.** El dataset trae por depósito `on_hand_qty`, `reserved_qty` y `available_qty = on_hand − reserved` (2477 unidades reservadas). La decisión 14 establece que la aplicación no reserva stock.
+
+**Alternativas.**
+- *Reservas externas fijas*: `reserved_qty` representa reservas de otros canales que la aplicación no toca; al comprar se descuenta `on_hand_qty`.
+- *Ignorar lo reservado*: disponible = `on_hand`; más simple, pero contradice el dato y cambia qué productos figuran sin stock.
+- *Usarlo para reservas propias*: el carrito reserva stock; contradice la decisión 14 y exige liberar carritos abandonados.
+
+**Decisión.** Mantener `reserved_qty` como reservas externas fijas. Disponible = `on_hand − reserved`, sumado por depósito; el estado de stock se calcula, no se guarda.
+
+**Justificación.** Respeta la regla que el propio dataset cumple en todas sus filas sin inventar un mecanismo de reservas que la aplicación no usa.
+
+**Trade-offs.** Esas unidades nunca se liberan dentro del prototipo.
+
+## 30. Precios: cobrar `current_price` y mostrar la oferta
+
+**Problema.** Cada producto tiene `list_price`, `current_price` y `discount_percent` (190 con descuento), en USD con impuestos incluidos.
+
+**Alternativas.**
+- *Guardar los tres y cobrar `current_price`*: la UI muestra el precio de lista tachado y el porcentaje cuando hay descuento.
+- *Solo `current_price`*: un único precio, sin información de ofertas.
+- *Lista + descuento con precio calculado*: una sola fuente de verdad, con riesgo de redondeos distintos al dato original.
+
+**Decisión.** Guardar los tres valores, validar en el seed que cierren y cobrar y filtrar por `current_price`.
+
+**Justificación.** El asistente puede filtrar por el precio real y responder sobre ofertas con datos de la base (RF-18).
+
+**Trade-offs.** Tres columnas que deben mantenerse coherentes; la validación del seed lo garantiza para los datos iniciales.
+
+## 31. Relaciones entre productos vía tools
+
+**Problema.** El dataset trae `alternative_to` (720, misma categoría, dirigidas), `accessory_for` (300) y `often_bought_with` (60), con un `strength`.
+
+**Alternativas.**
+- *Las tres vía tools*: sustitutos con `alternative_to`, complementos con `accessory_for` y `often_bought_with`.
+- *Solo `alternative_to`*: cubre el caso "sin stock", desaprovecha las relaciones de complemento.
+- *Ignorarlas y usar similitud de embeddings*: funciona para cualquier producto, pero descarta conocimiento explícito del negocio y las sugerencias son menos explicables.
+
+**Decisión.** Usar las tres relaciones desde tools del asistente: `alternative_to` para sustitutos (sin stock, inactivo, comparación) y las otras dos para complementos al agregar al carrito. Se ordenan por `strength` y se descartan destinos inactivos o sin stock. Se respetan dirigidas, sin agregar inversas.
+
+**Justificación.** Las recomendaciones salen de datos reales del sistema y cubren casos límite como la falta de stock (RF-17).
+
+**Trade-offs.** Una tool más y reglas de filtrado que testear.
+
+## 32. Texto de los embeddings: documento compuesto
+
+**Problema.** Qué texto de cada producto se vectoriza para la búsqueda semántica (decisión 3).
+
+**Alternativas.**
+- *Documento compuesto*: nombre, categoría y subcategoría, descripciones, `recommended_for`, `key_features` y `not_recommended_for`.
+- *Solo `description`*: lo más simple, pero pierde contraindicaciones y matices de uso.
+- *Compuesto + specs aplanadas*: los números se buscan mal por similitud y diluyen la señal de uso.
+
+**Decisión.** Un embedding por producto activo a partir del documento compuesto (plantilla en `docs/datos/dataset.md`). Precio, stock, marca y specs numéricas quedan fuera porque se filtran con SQL.
+
+**Justificación.** Las consultas en lenguaje natural describen usos y características ("cómodos para videollamadas"), que es justamente lo que contiene el documento; es un texto estable que no cambia con el stock ni el precio.
+
+**Trade-offs.** Si cambia la plantilla o el modelo, hay que regenerar todos los embeddings.
+
+## 33. Idioma: datos en inglés, aplicación en español
+
+**Problema.** Todo el texto del dataset está en inglés y los usuarios escriben en español.
+
+**Alternativas.**
+- *Datos en inglés, aplicación en español*: UI y asistente en español; los datos del producto se muestran tal cual.
+- *Traducir el catálogo en el seed*: experiencia homogénea, pero con datos generados que pueden alterar una característica (riesgo para RF-18).
+- *Todo en inglés*: coherente con los datos, pero la letra y los usuarios esperados están en español.
+
+**Decisión.** Interfaz y respuestas del asistente en español; nombres, descripciones y specs se muestran como vienen en el dataset.
+
+**Justificación.** No se altera ningún dato de la cátedra; Gemini resuelve consultas en español contra embeddings de texto en inglés.
+
+**Trade-offs.** Las tarjetas de producto mezclan idiomas.
