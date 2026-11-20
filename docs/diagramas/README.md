@@ -4,7 +4,7 @@ Fuentes `.drawio` de los diagramas del documento técnico. Siguen la skill `diag
 
 | Archivo | Contenido |
 |---------|-----------|
-| `00-paquetes-scaffold.drawio` | paquetes y capas del scaffold; diagrama de prueba del MCP |
+| `00-paquetes-scaffold.drawio` | paquetes y capas del scaffold con las dependencias que permiten las reglas de ESLint; diagrama de prueba del MCP |
 
 ## MCP oficial de draw.io
 
