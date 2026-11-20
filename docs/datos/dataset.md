@@ -25,7 +25,7 @@ Todo el texto está en inglés.
 
 - 12 categorías con 30 productos cada una: Monitors, Laptops, Headphones, Keyboards, Mice, Webcams, Docking Stations, External Storage, Routers, Speakers, Printers, Tablets.
 - Textos: `short_description`, `description` (172 a 278 caracteres), `recommended_for` y `key_features` (listas separadas por `; `), `not_recommended_for` (solo 59 productos), `tags`.
-- `name` **no es único**: hay 3 pares con el mismo nombre que son productos distintos, con distinto SKU, specs y precio (por ejemplo, `MN-SSD-0004` y `MN-SSD-0008`, "Kairo Drive Pro 2TB"). Se identifica siempre por `product_id`, y la UI muestra el SKU junto al nombre.
+- `name` **no es único**: hay 3 pares con el mismo nombre que son productos distintos, con distinto SKU, specs y precio (por ejemplo, `MN-SSD-0004` y `MN-SSD-0008`, "Kairo Drive Pro 2TB"). Se identifica siempre por `product_id`; el SKU sirve para distinguirlos ante el usuario (la presentación se define en la issue del catálogo).
 - `active`: 343 activos y 17 inactivos.
 - `image_url`: placeholders de `placehold.co` con el SKU. Se usan tal cual.
 - `launch_date` entre 2024 y octubre de 2026; ninguna fecha futura.
