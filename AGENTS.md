@@ -74,8 +74,10 @@ Ante una decisión de diseño el agente **no decide solo**: presenta 3 alternati
 
 Detalle en `CONTRIBUTING.md`.
 
-- Una rama por issue desde `develop` (`<tipo>/<n>-<descripcion>`) y PR hacia `develop` con `Closes #<n>`.
-- `develop` → `main` por PR al cerrar cada milestone. Nunca commitear directo a `main`.
+- Issues de a una: una rama por issue desde `develop` actualizado (`<tipo>/<n>-<descripcion>`) y PR hacia `develop` con `Closes #<n>`. La rama de la siguiente issue se crea recién después de mergear la anterior.
+- Antes de mergear a `develop`: correr la skill `code-review`, dejar el resultado como comentario en el PR y corregir los hallazgos.
+- Merge por rebase (`gh pr merge <n> --rebase --delete-branch`): sin merge commit y la rama se elimina al mergear.
+- `develop` → `main` por PR al cerrar cada milestone (cinco en total), con aprobación de otro integrante. Nunca commitear directo a `main`.
 - Commits de una sola línea: `<tipo>(<alcance>): <descripción breve en español>`, tipos `test`, `feat`, `fix`, `refactor`, `chore`, `style`. Sin cuerpo, coautores ni trailers. PRs sin firmas automáticas.
 
 ## Secretos
