@@ -41,6 +41,14 @@ Cada decisión se tomó eligiendo entre tres alternativas, comparadas por mérit
 | 31 | Datos | Las tres relaciones del dataset, vía tools | Vigente |
 | 32 | Búsqueda | Embedding de un documento compuesto por producto | Vigente |
 | 33 | Datos / UI | Datos en inglés, aplicación en español | Vigente |
+| 34 | Persistencia | Esquema Drizzle por contexto, re-exportado desde `shared` | Vigente |
+| 35 | Persistencia | Especificaciones en tabla atributo/valor | Vigente |
+| 36 | Persistencia | Montos en `numeric(10,2)` | Vigente |
+| 37 | Búsqueda | Embeddings de 768 dimensiones con índice HNSW | Vigente |
+| 38 | Persistencia | Disponibilidad por vista SQL | Vigente |
+| 39 | Ventas | Orden con UUID y número correlativo visible | Vigente |
+| 40 | Ventas | Ítems de orden con copia de datos + referencia | Vigente |
+| 41 | Persistencia | Claves del catálogo: ids del dataset | Vigente |
 
 ---
 
@@ -544,3 +552,123 @@ Cada decisión se tomó eligiendo entre tres alternativas, comparadas por mérit
 **Justificación.** No se altera ningún dato de la cátedra; Gemini resuelve consultas en español contra embeddings de texto en inglés.
 
 **Trade-offs.** Las tarjetas de producto mezclan idiomas.
+
+## 34. Esquema de Drizzle por contexto
+
+**Problema.** Dónde se definen las tablas, dado que hay tres contextos con límites explícitos (decisión 24).
+
+**Alternativas.**
+- *Por contexto, en su infraestructura*: cada contexto define sus tablas en `src/modules/<contexto>/infrastructure/db/schema.ts`; `src/shared/infrastructure/db/schema.ts` las re-exporta.
+- *Un solo `schema.ts` en `shared`*: el modelo se lee en un archivo, pero `shared` pasa a ser dueño de datos de negocio.
+- *Schemas de Postgres por contexto*: el límite se ve también en la base, con más configuración y consultas más verbosas.
+
+**Decisión.** Tablas por contexto en su capa de infraestructura; las sesiones, que usan Ventas y Asistente, viven en `shared`.
+
+**Justificación.** Cada contexto es dueño de su persistencia, coherente con DDD y con las reglas de import.
+
+**Trade-offs.** Las claves foráneas entre contextos (por ejemplo, ítem de orden → producto) obligan a que la infraestructura de un contexto importe la tabla de otro; las reglas de ESLint lo permiten solo entre capas de infraestructura.
+
+## 35. Especificaciones en tabla atributo/valor
+
+**Problema.** Las specs vienen como atributo/valor (texto o número con unidad) y varían por categoría.
+
+**Alternativas.**
+- *Tabla atributo/valor*: fiel al dataset, filtrable por número con SQL e índices.
+- *JSONB en productos*: un producto en una fila; filtrar por números es más torpe y se puede perder el tipo.
+- *Tabla + JSONB derivado*: lectura rápida a costa de dos copias sincronizadas.
+
+**Decisión.** Tabla `product_specs` con `value_text` o `value_number` (nunca ambos, garantizado por un `CHECK`) y `unit`.
+
+**Justificación.** Permite filtros numéricos y la tabla de comparación se arma directamente desde las filas.
+
+**Trade-offs.** Leer un producto completo requiere un join.
+
+## 36. Montos en `numeric(10,2)`
+
+**Problema.** Tipo de dato para precios, subtotales y totales.
+
+**Alternativas.**
+- *`numeric(10,2)`*: decimal exacto como el dataset.
+- *Enteros en centavos*: aritmética exacta en JavaScript, con conversiones en cada lectura y escritura.
+- *`double precision`*: errores de redondeo inaceptables en montos.
+
+**Decisión.** `numeric(10,2)` en la base.
+
+**Justificación.** Sin errores de redondeo y legible en SQL. El `CHECK` de `order_items` verifica `subtotal = precio × cantidad` en la propia base.
+
+**Trade-offs.** El driver devuelve los montos como texto; el dominio los maneja con un value object de dinero.
+
+## 37. Embeddings de 768 dimensiones
+
+**Problema.** `gemini-embedding-001` permite 768, 1536 o 3072 dimensiones, y el índice HNSW de pgvector sobre `vector` admite hasta 2000.
+
+**Alternativas.**
+- *768*: recorte recomendado por el proveedor, indexable y liviano.
+- *1536*: algo más de precisión, el doble de espacio.
+- *3072 con `halfvec`*: máxima calidad, tipo menos común y más complejidad sin beneficio visible para 343 documentos.
+
+**Decisión.** `vector(768)` con índice HNSW por distancia coseno.
+
+**Justificación.** Calidad muy cercana a la máxima para documentos cortos, con índice estándar.
+
+**Trade-offs.** Algo menos de precisión que la dimensión completa.
+
+## 38. Disponibilidad por vista SQL
+
+**Problema.** Cómo obtiene el código el disponible de un producto (suma de `on_hand − reserved` de sus depósitos).
+
+**Alternativas.**
+- *Vista SQL*: una sola definición, siempre consistente, combinable en la búsqueda híbrida.
+- *Consulta en cada repositorio*: la fórmula se repite y puede divergir.
+- *Columna denormalizada*: lectura inmediata, con riesgo de desincronización.
+
+**Decisión.** Vista `product_availability`, que devuelve 0 para productos sin inventario.
+
+**Justificación.** Única fuente de verdad del disponible (DRY). Junto con el `CHECK` `0 ≤ reserved ≤ on_hand`, la base rechaza cualquier descuento que deje stock negativo.
+
+**Trade-offs.** Drizzle maneja vistas con algo más de ceremonia que tablas.
+
+## 39. Identificador de orden: UUID y número visible
+
+**Problema.** Formato del identificador que recibe el usuario (RF-14).
+
+**Alternativas.**
+- *UUID + número correlativo*: id corto para mostrar o dictarle al asistente; la PK no revela el volumen de ventas.
+- *Solo UUID*: largo e incómodo de mostrar.
+- *Solo correlativo*: simple, pero adivinable.
+
+**Decisión.** PK `uuid` y número visible desde la secuencia `order_number_seq`, mostrado como `ORD-000123`.
+
+**Justificación.** El usuario maneja un id legible y el sistema uno no adivinable. Las consultas de órdenes siempre se filtran por sesión.
+
+**Trade-offs.** Dos identificadores por orden.
+
+## 40. Ítems de orden: copia de datos y referencia
+
+**Problema.** Qué guarda cada ítem al confirmar la compra.
+
+**Alternativas.**
+- *Copia + referencia*: `product_id` y copia de nombre, SKU, precio unitario y subtotal.
+- *Solo referencia*: si cambia el precio, el historial muestra un total distinto al cobrado.
+- *Orden como JSON*: inmutable, pero sin consultas ni integridad referencial.
+
+**Decisión.** `order_items` con referencia al producto y copia de nombre, SKU, precio unitario, cantidad y subtotal.
+
+**Justificación.** El historial (RF-16) muestra exactamente lo que se pagó, aunque después cambien el precio o el estado del producto.
+
+**Trade-offs.** Datos repetidos respecto del catálogo, intencionalmente congelados.
+
+## 41. Claves del catálogo: ids del dataset
+
+**Problema.** Qué usar como clave primaria en productos, marcas, categorías, subcategorías y depósitos.
+
+**Alternativas.**
+- *Ids del dataset* (`MN-MON-0001`, `BR001`, `WH-MVD-CEN`): el seed se repite por clave y las relaciones se cargan directo.
+- *UUID + id original único*: independiza la base del formato, pero hay que traducir ids al importar y el asistente maneja dos.
+- *Serial + id original único*: mismos costos de traducción, con ids que dependen del orden de inserción.
+
+**Decisión.** Claves de texto con los ids originales.
+
+**Justificación.** El seed puede hacer upsert por clave (repetible, issue #9) y los ids que maneja el asistente coinciden con el dataset.
+
+**Trade-offs.** Claves de texto algo más pesadas que enteros, irrelevante con este volumen.
