@@ -9,6 +9,14 @@ const application = ["src/modules/*/application/**", "src/shared/application/**"
 const infrastructure = ["src/modules/*/infrastructure/**", "src/shared/infrastructure/**"];
 const frontend = ["src/app/**", "src/ui/**"];
 
+// Un contexto no importa el dominio interno de otro contexto.
+const contexts = ["catalogo", "ventas", "asistente"];
+const crossContextZones = contexts.map((context) => ({
+  target: [`src/modules/${context}/**`],
+  from: contexts.filter((other) => other !== context).map((other) => `src/modules/${other}/domain/**`),
+  message: "Un contexto no puede importar el dominio interno de otro contexto.",
+}));
+
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
@@ -28,6 +36,7 @@ const eslintConfig = defineConfig([
               from: [...infrastructure, ...frontend],
               message: "La aplicación no puede importar de infraestructura ni frontend.",
             },
+            ...crossContextZones,
           ],
         },
       ],
