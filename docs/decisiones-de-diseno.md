@@ -272,7 +272,7 @@ Cada decisión se tomó eligiendo entre tres alternativas, comparadas por mérit
 - *Comando manual documentado*: arranque más liviano, pero con un paso que el docente puede saltearse.
 - *Datos preprocesados en el repositorio*: arranque inmediato, con archivos grandes versionados que hay que regenerar si cambia el modelo de embeddings.
 
-**Decisión.** Seed automático e idempotente al levantar Docker.
+**Decisión.** Seed automático al levantar Docker, que se ejecuta solo si la base está vacía.
 
 **Justificación.** El docente clona, configura la API key y la aplicación queda lista con `docker compose up` (RNF-07).
 
