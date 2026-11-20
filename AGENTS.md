@@ -68,7 +68,7 @@ No declarar un patrón si sus participantes no existen en el código.
 
 ## Decisiones de diseño
 
-Ante una decisión de diseño el agente **no decide solo**: presenta 3 alternativas con pros y contras, indica cuál recomienda y espera la elección del equipo. Las alternativas se comparan por mérito técnico (coherencia, consistencia de datos, simplicidad, defendibilidad), no por plazo ni esfuerzo. La decisión tomada se registra en el registro de decisiones.
+Ante una decisión de diseño el agente **no decide solo**: presenta 3 alternativas con pros y contras, indica cuál recomienda y espera la elección del equipo. Las alternativas se comparan por mérito técnico (coherencia, consistencia de datos, simplicidad, defendibilidad), no por plazo ni esfuerzo. La decisión tomada se registra en `docs/decisiones-de-diseno.md` (Problema, Alternativas, Decisión, Justificación y Trade-offs). Antes de implementar algo que toque una decisión registrada, leer su entrada; si la implementación obliga a cambiarla, proponer el cambio al equipo y, una vez aceptado, actualizar la entrada y su historial.
 
 ## Flujo de ramas y commits
 
