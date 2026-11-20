@@ -1,0 +1,450 @@
+# Registro de decisiones de diseño
+
+Decisiones técnicas de MercaNova con la estructura de la sección 12 de la letra: **Problema, Alternativas, Decisión, Justificación y Trade-offs**. Guían al coding agent (ver `AGENTS.md`) y alimentan el documento técnico.
+
+Cada decisión se tomó eligiendo entre tres alternativas, comparadas por mérito técnico. Cuando una decisión cambia, se actualiza su entrada, se deja constancia en su **Historial** y se ajusta la tabla de índice.
+
+## Índice
+
+| # | Área | Decisión | Estado |
+|---|------|----------|--------|
+| 1 | Arquitectura | Next.js full-stack (TypeScript) | Vigente |
+| 2 | Persistencia | PostgreSQL + pgvector | Vigente |
+| 3 | Búsqueda | Híbrida: filtros extraídos por el LLM + semántica | Vigente |
+| 4 | LLM | Gemini (chat, embeddings y voz) | Vigente |
+| 5 | Agente | Vercel AI SDK con tools | Vigente |
+| 6 | Estado | Conversación guardada en Postgres por sesión | Vigente |
+| 7 | Aclaraciones | Structured output con datos faltantes | Vigente |
+| 8 | No invención | Datos solo vía tools; tarjetas pintadas desde la base | Vigente |
+| 9 | Comparación | Tool + tabla armada por la UI | Vigente |
+| 10 | Voz | Grabar en el navegador y transcribir con Gemini | Vigente |
+| 11 | Acciones del asistente | Maneja el carrito; la compra solo por botón | Vigente |
+| 12 | Usuario | Sesión anónima por cookie | Vigente |
+| 13 | Stock | Disponible = suma de los depósitos | Vigente |
+| 14 | Stock | Descuento al confirmar, en una transacción | Vigente |
+| 15 | Acceso a datos | Drizzle ORM | Vigente |
+| 16 | Datos | Seed automático al levantar Docker | Vigente |
+| 17 | Frontend | Tienda con chat lateral | Vigente |
+| 18 | Testing | Unitarios + integración con LLM simulado + E2E + evaluaciones con Gemini real | Vigente (modificada) |
+| 19 | Proceso | Milestones por fase + labels | Vigente |
+| 20 | Coding agent | Skills: auditoría, testing, code review, commits y diagramas | Vigente (modificada) |
+| 21 | Documentación | Diagramas al final, sobre lo implementado, con el MCP oficial de draw.io | Vigente |
+| 22 | Proceso | TDD en lógica crítica | Vigente |
+| 23 | Arquitectura | Capas con reglas de import verificadas por ESLint | Vigente |
+| 24 | Arquitectura | DDD con contextos y eventos de dominio en proceso | Vigente |
+| 25 | Diseño | Repository, Adapter y Strategy; SOLID, KISS y DRY | Vigente |
+| 26 | Proceso | Rama por issue → `develop`; `develop` → `main` por milestone | Vigente (modificada) |
+| 27 | Arquitectura | Carpetas mixtas: módulos por contexto + `shared` | Vigente |
+
+---
+
+## 1. Stack: Next.js full-stack
+
+**Problema.** Elegir la tecnología de frontend y backend para una aplicación completa (no una demo de consola) que integre catálogo, asistente y compra.
+
+**Alternativas.**
+- *FastAPI + React*: backend Python con el ecosistema de IA más maduro y frontend React separado. Separación front/back nítida; dos proyectos, dos lenguajes y dos contenedores.
+- *Next.js full-stack*: un solo proyecto TypeScript con UI y route handlers. Menos piezas y un solo lenguaje; el tooling de IA en TypeScript es algo menor y la separación front/back depende de la organización interna.
+- *FastAPI + Streamlit*: todo en Python con la UI más simple de construir. La interfaz tiende a verse como un notebook, y la letra pide que se sienta como una aplicación.
+
+**Decisión.** Next.js full-stack con TypeScript.
+
+**Justificación.** Un solo lenguaje y un solo build para UI, API y lógica de dominio; tipos compartidos de punta a punta (desde el esquema de base hasta los componentes); soporte de streaming nativo para el chat. La separación de responsabilidades se garantiza con capas y reglas de import (decisiones 23 y 27), no con proyectos separados.
+
+**Trade-offs.** Menos bibliotecas de IA que en Python. Frontend y backend se despliegan juntos: no escalan por separado, algo que el prototipo no necesita.
+
+## 2. Persistencia: PostgreSQL + pgvector
+
+**Problema.** Persistir catálogo, stock, carrito, órdenes y conversaciones, y además buscar por similitud semántica.
+
+**Alternativas.**
+- *PostgreSQL + pgvector*: una sola base para datos relacionales y embeddings, con transacciones reales.
+- *SQLite + índice vectorial* (Chroma, FAISS o sqlite-vec): sin servidor; concurrencia limitada y dos almacenes que mantener sincronizados.
+- *PostgreSQL + Qdrant*: base relacional y base vectorial dedicada. Búsqueda más potente, pero un servicio más y complejidad difícil de justificar para un catálogo chico.
+
+**Decisión.** PostgreSQL con la extensión pgvector.
+
+**Justificación.** Un solo almacén evita la sincronización entre datos y vectores, y permite combinar filtros SQL y similitud en una misma consulta (decisión 3). Las transacciones garantizan que la compra y el descuento de stock sean atómicos (decisión 14, RNF-04).
+
+**Trade-offs.** Un contenedor más en Docker Compose. pgvector es menos especializado que una base vectorial dedicada, suficiente para el tamaño del catálogo.
+
+## 3. Búsqueda: híbrida (filtros + semántica)
+
+**Problema.** Encontrar productos a partir de necesidades en lenguaje natural sin depender solo de filtros rígidos (RF-02), respetando restricciones duras como precio o categoría.
+
+**Alternativas.**
+- *Híbrida*: el LLM extrae filtros estructurados (categoría, precio máximo, marca) y se combina con búsqueda por embeddings sobre la descripción y los usos recomendados.
+- *Solo semántica (RAG)*: top-k por similitud. Simple, pero no respeta restricciones duras como "menos de USD 200".
+- *Solo filtros vía LLM*: el LLM traduce la consulta a filtros SQL. Confiable, pero flojo con necesidades vagas ("algo cómodo para trabajar").
+
+**Decisión.** Búsqueda híbrida.
+
+**Justificación.** Cubre los dos tipos de consulta del ejemplo de la letra: la restricción dura ("no más de USD 200") va por filtro exacto y la necesidad difusa ("cómodos para videollamadas") por similitud.
+
+**Trade-offs.** Depende de que la extracción de filtros sea correcta. Se mitiga validando los filtros con esquemas y testeando la combinación de ambos criterios. Requiere generar y mantener embeddings.
+
+## 4. Proveedor de LLM: Gemini
+
+**Problema.** Elegir el modelo para chat con tools, structured outputs, embeddings y transcripción de voz.
+
+**Alternativas.**
+- *OpenAI*: un solo proveedor para chat, embeddings y voz (Whisper).
+- *Claude (Anthropic)*: muy bueno en uso de tools y razonamiento multi-paso, pero sin embeddings ni voz a texto: requiere sumar otro proveedor.
+- *Gemini*: chat, embeddings y audio en un solo proveedor, con capa gratuita.
+
+**Decisión.** Gemini para chat, embeddings y transcripción.
+
+**Justificación.** Cubre las tres capacidades con una sola API key (una sola variable de entorno para el docente) y su capa gratuita permite desarrollar y correr evaluaciones sin costo.
+
+**Trade-offs.** Menos ejemplos del curso alineados con este proveedor. Se mitiga aislándolo detrás de adaptadores (decisión 25): cambiar de proveedor no afecta dominio ni casos de uso.
+
+## 5. Agente: Vercel AI SDK con tools
+
+**Problema.** Implementar dentro de Next.js el loop en el que el modelo decide qué tools llamar, en uno o varios pasos, y responde en streaming.
+
+**Alternativas.**
+- *Vercel AI SDK*: tools tipadas con Zod, loop multi-paso, streaming y structured outputs resueltos, con provider oficial de Gemini.
+- *LangGraph.js*: el flujo como grafo explícito de estados (aclarar → buscar → recomendar). Muy expresivo, pero con más código y conceptos.
+- *Loop propio con el SDK de Gemini*: control total, pero hay que escribir a mano streaming, reintentos, límite de pasos y errores de tools.
+
+**Decisión.** Vercel AI SDK.
+
+**Justificación.** Resuelve la mecánica genérica del agente (loop, streaming, validación de entradas) y deja el código propio enfocado en lo específico: las tools y las reglas del negocio. Las entradas de las tools se validan con esquemas antes de ejecutarse.
+
+**Trade-offs.** Parte del loop queda dentro de la biblioteca; el equipo tiene que entender su funcionamiento para explicarlo. Dependencia de un SDK de terceros.
+
+## 6. Estado de la conversación: Postgres por sesión
+
+**Problema.** Dónde vive el historial de la conversación con el asistente.
+
+**Alternativas.**
+- *Guardado en Postgres por sesión*: la conversación sobrevive a recargas y reinicios, y sirve para depurar y testear.
+- *Solo en el navegador*: el cliente manda el historial en cada request. Se pierde al recargar y el servidor confía en lo que manda el cliente.
+- *Resumen + últimos N mensajes*: controla el tamaño de contexto con una llamada extra al LLM y riesgo de perder detalles.
+
+**Decisión.** Persistir la conversación en Postgres, asociada a la sesión (decisión 12).
+
+**Justificación.** Coherente con "la información necesaria para un comportamiento coherente entre operaciones deberá persistirse". El servidor es la fuente de verdad del historial, y se puede auditar qué tools se llamaron en cada conversación.
+
+**Trade-offs.** Tablas adicionales. Hay que limitar cuánto historial se envía al modelo en conversaciones largas.
+
+## 7. Aclaraciones: structured output con datos faltantes
+
+**Problema.** Cuándo el asistente debe pedir información antes de recomendar (RF-05).
+
+**Alternativas.**
+- *Structured output con datos faltantes*: el modelo devuelve un JSON con la necesidad interpretada (categoría, presupuesto, uso) y qué falta; si falta algo clave, pregunta.
+- *Lo decide el modelo por prompt*: simple y natural, pero no determinista y difícil de testear.
+- *Regla fija en código*: exige siempre categoría y presupuesto. Controlado, pero rígido aunque el usuario haya sido claro de otra forma.
+
+**Decisión.** Structured output con la necesidad interpretada y los datos faltantes.
+
+**Justificación.** Comportamiento predecible y testeable: se puede verificar que una consulta ambigua produce una aclaración. Aplica Structured Outputs, un concepto del curso.
+
+**Trade-offs.** Un paso más por consulta, con mayor latencia.
+
+## 8. No invención: datos solo vía tools y tarjetas desde la base
+
+**Problema.** Garantizar que el asistente no presente precio, stock ni productos que no estén respaldados por el sistema (RF-07, RF-18).
+
+**Alternativas.**
+- *Datos solo vía tools + tarjetas desde la base*: el modelo conoce productos solo por tools que leen la base en el momento y devuelve IDs; la UI pinta precio y stock desde la base, no desde el texto del modelo.
+- *Validar la respuesta después*: un paso posterior chequea los datos mencionados contra la base. Más lento, más caro y difícil de hacer bien sobre texto libre.
+- *Solo instrucciones en el prompt*: sin garantía real; depende de un comportamiento no controlado.
+
+**Decisión.** Datos solo vía tools y tarjetas de producto renderizadas desde la base.
+
+**Justificación.** Aunque el modelo se equivoque en su texto, los números que ve el usuario en las tarjetas son los reales. La garantía la da la arquitectura, no el prompt.
+
+**Trade-offs.** Hay que diseñar el formato de respuesta (texto + referencias a productos) y los componentes que lo interpretan.
+
+## 9. Comparación: tool + tabla armada por la UI
+
+**Problema.** Comparar alternativas con la información del sistema (RF-06).
+
+**Alternativas.**
+- *Tool de comparación + tabla en la UI*: el asistente llama una tool con los IDs; la tool trae specs, precio y stock de la base y la UI arma la tabla; el modelo solo agrega la conclusión.
+- *El modelo compara en texto*: casi sin UI, pero los números pasan por el texto del modelo (contradice la decisión 8).
+- *Comparador manual en la UI*: determinista, pero desconectado del asistente.
+
+**Decisión.** Tool de comparación y tabla construida por la UI.
+
+**Justificación.** Coherente con la decisión 8: los datos de la tabla salen de la base. Integra la comparación en la conversación.
+
+**Trade-offs.** Requiere un componente de tabla específico.
+
+## 10. Voz: grabar en el navegador y transcribir con Gemini
+
+**Problema.** Convertir audio a texto y procesarlo como una consulta normal (RF-08).
+
+**Alternativas.**
+- *Grabar y transcribir con Gemini*: el navegador graba con MediaRecorder y el backend envía el audio a Gemini.
+- *Web Speech API del navegador*: gratis e instantáneo, pero confiable solo en Chrome/Edge, depende de un servicio que no se controla y es difícil de testear.
+- *Whisper local en Docker*: independiente de internet, pero con una imagen de varios GB, lento sin GPU y peor para la reproducibilidad.
+
+**Decisión.** Grabación en el navegador y transcripción con Gemini en el backend.
+
+**Justificación.** Funciona en cualquier navegador moderno, usa la misma API key y cumple literalmente que "la aplicación convierte el audio a texto". El endpoint de transcripción es testeable.
+
+**Trade-offs.** Latencia de algunos segundos y consumo de cuota.
+
+## 11. Acciones del asistente: carrito sí, compra solo por botón
+
+**Problema.** Qué acciones con efectos puede ejecutar el asistente (RF-12, sección 8 de la letra).
+
+**Alternativas.**
+- *Carrito sí, compra solo por botón*: el asistente agrega, quita y cambia cantidades con tools y puede llevar al checkout; la orden solo se registra con el botón Confirmar.
+- *Compra por chat con tarjeta de confirmación*: más integrado, con más estados (pendiente, confirmada, vencida) y datos de checkout dentro del chat.
+- *Asistente solo consulta*: el más seguro, pero no ayuda en el proceso de compra.
+
+**Decisión.** El asistente gestiona el carrito; la compra se registra solo con el botón de confirmación de la UI.
+
+**Justificación.** Es imposible que el modelo concrete una compra por error: la confirmación explícita es una acción del usuario. Las tools de carrito siguen mostrando un uso real de tools con efectos.
+
+**Trade-offs.** La compra no se cierra completamente dentro del chat.
+
+## 12. Usuario: sesión anónima por cookie
+
+**Problema.** Identificar al usuario para carrito, órdenes y conversación, sin autenticación productiva (fuera de alcance según la letra).
+
+**Alternativas.**
+- *Sesión anónima por cookie*: un ID de sesión en cookie al entrar, con todo asociado a él en la base.
+- *Login ficticio simple*: nombre o email sin contraseña. Historial por usuario, con una pantalla y una tabla más.
+- *Usuario único demo*: lo más simple, pero el carrito se comparte entre navegadores y el modelo de datos queda pobre.
+
+**Decisión.** Sesión anónima identificada por cookie.
+
+**Justificación.** El docente entra y usa la aplicación sin pasos previos; cada navegador tiene su propio carrito, órdenes y conversación.
+
+**Trade-offs.** Si se borran las cookies o se cambia de navegador, no se ven las órdenes anteriores.
+
+## 13. Stock disponible: suma de los depósitos
+
+**Problema.** El dataset trae el stock separado en cinco depósitos; hay que definir qué significa "disponible".
+
+**Alternativas.**
+- *Suma de los depósitos*: disponible = suma de `available_qty`; al comprar se descuenta en un orden fijo de depósitos.
+- *Elegir depósito o retiro en el checkout*: usa toda la información del dataset (retiro, ciudades), con bastante más lógica, casos límite y pantallas.
+- *Un solo depósito*: modelo mínimo que descarta información del dataset.
+
+**Decisión.** El disponible de un producto es la suma de sus depósitos.
+
+**Justificación.** El usuario ve un solo número, se conserva el dato original por depósito y la validación de disponibilidad es simple.
+
+**Trade-offs.** No se modela desde dónde se envía ni el retiro en sucursal.
+
+## 14. Descuento de stock: al confirmar, en una transacción
+
+**Problema.** Cuándo se descuenta el stock (RF-10, RF-15) sin dejar estado inconsistente (RNF-04).
+
+**Alternativas.**
+- *Al confirmar, en una transacción*: una transacción revalida stock, crea la orden y descuenta; si no alcanza, no se registra nada.
+- *Reservar al agregar al carrito*: los carritos abandonados bloquean stock y hay que liberar reservas.
+- *Reservar al iniciar el checkout, con vencimiento*: como un e-commerce real, pero con vencimientos, limpieza y más estados.
+
+**Decisión.** Descontar al confirmar, dentro de una única transacción.
+
+**Justificación.** O se registra la orden con su descuento o no se registra nada: el estado nunca queda inconsistente. Es simple y muy testeable.
+
+**Trade-offs.** Un producto puede agotarse entre que se agrega al carrito y se confirma; se maneja con un mensaje claro al confirmar.
+
+## 15. Acceso a datos: Drizzle ORM
+
+**Problema.** Cómo accede el código a PostgreSQL.
+
+**Alternativas.**
+- *Drizzle ORM*: tipado en TypeScript, soporte directo de columnas vector, migraciones en SQL legible y liviano en Docker.
+- *Prisma*: el más popular y con esquema muy legible, pero pgvector requiere SQL crudo y el cliente generado agrega pasos al build.
+- *SQL directo con el driver*: transparencia total, sin tipos ni migraciones; más código repetido.
+
+**Decisión.** Drizzle ORM.
+
+**Justificación.** Tipos de punta a punta, soporte de pgvector sin SQL crudo para la búsqueda semántica, y migraciones legibles y versionables.
+
+**Trade-offs.** Menos documentación y ejemplos que Prisma.
+
+## 16. Carga del dataset: seed automático al levantar Docker
+
+**Problema.** Cómo se carga el Excel de la cátedra en la base, incluidos los embeddings.
+
+**Alternativas.**
+- *Seed automático al levantar Docker*: si la base está vacía, se corren migraciones, se importa el Excel y se generan embeddings.
+- *Comando manual documentado*: arranque más liviano, pero con un paso que el docente puede saltearse.
+- *Datos preprocesados en el repositorio*: arranque inmediato, con archivos grandes versionados que hay que regenerar si cambia el modelo de embeddings.
+
+**Decisión.** Seed automático e idempotente al levantar Docker.
+
+**Justificación.** El docente clona, configura la API key y la aplicación queda lista con `docker compose up` (RNF-07).
+
+**Trade-offs.** El primer arranque es más lento y depende de la API de Gemini en ese momento para generar embeddings.
+
+## 17. Layout: tienda con chat lateral
+
+**Problema.** Cómo se organiza la pantalla entre la tienda y el asistente.
+
+**Alternativas.**
+- *Tienda con chat lateral*: catálogo, carrito y órdenes como una tienda, con el asistente en un panel siempre visible.
+- *Chat como pantalla principal*: resalta la IA, pero relega el catálogo (RF-01).
+- *Páginas separadas*: simple, pero desconecta conversación y compra.
+
+**Decisión.** Tienda con el asistente en un panel lateral.
+
+**Justificación.** Se siente como una aplicación completa y muestra en vivo cómo la conversación afecta el carrito: la integración entre conversación y compra que pide la letra.
+
+**Trade-offs.** Más trabajo de diseño responsive.
+
+## 18. Testing: unitarios, integración, E2E y evaluaciones
+
+**Problema.** Estrategia de testing acorde a la arquitectura que cubra los componentes críticos (RNF-05).
+
+**Alternativas.**
+- *Unitarios + integración con LLM simulado*: Vitest sobre lógica de dominio e integración contra Postgres real, con el modelo simulado. Rápido y determinista; no prueba la UI ni la calidad de las respuestas.
+- *Lo anterior + E2E con Playwright*: suma recorridos completos en el navegador; tests más lentos y frágiles.
+- *Lo anterior + evaluaciones del asistente*: suma consultas reales contra Gemini que verifican la tool llamada, la aclaración y la no invención; no deterministas y con consumo de cuota.
+
+**Decisión.** Las tres capas: unitarios + integración con LLM simulado, E2E con Playwright y evaluaciones con Gemini real.
+
+**Justificación.** Cada nivel cubre un riesgo distinto: reglas de negocio (unitarios), persistencia y tools (integración), flujo de usuario (E2E) y comportamiento real del modelo (evaluaciones).
+
+**Trade-offs.** Las evaluaciones no son deterministas y consumen cuota: se ejecutan aparte de `npm test`, no en cada cambio.
+
+**Historial.** Se eligió primero "unitarios + integración + E2E". Al planificar se sumaron las evaluaciones con Gemini real para cubrir el comportamiento del asistente.
+
+## 19. Issues: milestones por fase + labels
+
+**Problema.** Cómo organizar el trabajo en GitHub.
+
+**Alternativas.**
+- *Milestones por fase + labels*: fases en orden de dependencia, cada issue con los requerimientos que cubre y criterios de aceptación.
+- *Un issue por requerimiento*: trazabilidad directa, pero issues artificiales cuando varios RF se resuelven juntos.
+- *Épicas con sub-issues*: vista ejecutiva con más burocracia de mantener.
+
+**Decisión.** Cinco milestones por fase (base, catálogo y asistente, compra y voz, calidad, entrega) e issues con labels por área.
+
+**Justificación.** Refleja el orden real de dependencias y mantiene la trazabilidad, porque cada issue declara los RF/RNF que cubre.
+
+**Trade-offs.** Un requerimiento puede quedar repartido en varias issues.
+
+## 20. Skills del coding agent
+
+**Problema.** Qué skills reutilizables versionar (sección 10 de la letra: mínimo dos).
+
+**Alternativas.**
+- *Testing + code review*: las del ejemplo de la letra.
+- *Testing + code review + nueva tool*: suma un procedimiento específico para agregar tools al asistente.
+- *Code review + auditoría contra la letra*: útil antes de entregar, sin testing explícito.
+
+**Decisión.** Cinco skills: auditoría contra la letra, testing (TDD), code review, commits académicos y diagramas UML/draw.io.
+
+**Justificación.** Cubren los procedimientos que el equipo repite y responden cómo se revisó y validó el código generado: testing y review en cada PR, auditoría antes de cada milestone, commits con formato uniforme y diagramas consistentes con el código.
+
+**Trade-offs.** Más instrucciones para mantener alineadas con el código.
+
+**Historial.** La elección inicial combinaba las alternativas en cuatro skills (auditoría, testing, code review y commits). Después se sumó la de diagramas (decisión 21).
+
+## 21. Diagramas: al final, sobre lo implementado
+
+**Problema.** Cuándo y cómo se hacen los diagramas UML del documento técnico.
+
+**Alternativas.**
+- *Diseño primero, liviano*: antes de cada fase se aprueban los diagramas que la guían (arquitectura, IA, ER, secuencias, deployment).
+- *Gate completo 4+1*: todas las vistas, baseline aprobado y cambio formal para modificarlo. La letra no pide 4+1.
+- *Diagramas al final*: se programa primero y se dibuja lo implementado.
+
+**Decisión.** Diagramas al final, documentando lo implementado, con el MCP oficial de draw.io (`@drawio/mcp`) y el estilo amarillo del equipo.
+
+**Justificación.** Los diagramas coinciden con el código entregado: la letra pide un "diagrama de arquitectura real de la solución". El diseño se guía mientras tanto con `AGENTS.md`, las reglas de import y este registro. Entre los MCP evaluados (el oficial, `drawio-mcp-server` con extensión de navegador, o escribir el XML sin MCP) se eligió el oficial: lo mantienen los creadores de draw.io y no requiere extensiones.
+
+**Trade-offs.** Los diagramas no sirven como guía previa a la implementación. El MCP oficial abre diagramas en el editor pero no edita en vivo uno ya abierto.
+
+## 22. TDD en lógica crítica
+
+**Problema.** Cómo y dónde aplicar TDD.
+
+**Alternativas.**
+- *TDD en lógica crítica*: test primero en carrito, stock, orden transaccional, búsqueda y tools; la UI se cubre después con E2E.
+- *TDD estricto en todo*: incluida la UI y los prompts, donde los tests previos son frágiles.
+- *Tests después de implementar*: los tests tienden a postergarse y el historial no muestra la práctica.
+
+**Decisión.** TDD en lógica crítica (ver skill `testing-tdd`).
+
+**Justificación.** Protege lo que no puede fallar (consistencia de stock y órdenes, RNF-04) y deja un historial `test` → `feat` verificable, sin forzar TDD donde aporta poco.
+
+**Trade-offs.** Hay que acordar qué cuenta como crítico; está listado en la skill y en `AGENTS.md`.
+
+## 23. Capas con reglas de import
+
+**Problema.** Cómo materializar dominio, aplicación, infraestructura y frontend dentro de un proyecto Next.js.
+
+**Alternativas.**
+- *Carpetas + reglas de import*: un solo proyecto con ESLint impidiendo dependencias hacia afuera.
+- *Monorepo con paquetes*: separación física real, con build, TypeScript y Docker mucho más complejos.
+- *Solo carpetas, sin reglas*: sin control automático; con un coding agent generando código, las capas se mezclan sin que se note.
+
+**Decisión.** Carpetas por capa con reglas de `import/no-restricted-paths` en ESLint: el dominio no importa de ninguna otra capa, la aplicación no importa de infraestructura ni frontend, y un contexto no importa el dominio de otro.
+
+**Justificación.** La dirección de dependencias queda verificada automáticamente en `npm run lint`, con un solo build y un Docker simple.
+
+**Trade-offs.** La separación es por convención verificada, no física: se puede saltear desactivando la regla, algo visible en el code review.
+
+## 24. DDD con contextos y eventos en proceso
+
+**Problema.** Con qué profundidad aplicar DDD.
+
+**Alternativas.**
+- *DDD con contextos y eventos en proceso*: tres contextos como módulos (Catálogo, Ventas, Asistente), agregados con sus reglas y eventos de dominio síncronos.
+- *DDD táctico liviano, sin eventos*: un solo modelo con agregados, value objects, repositorios y casos de uso. Más simple, sin límites explícitos entre contextos.
+- *DDD completo + event-driven con cola*: desacople máximo, pero con consistencia eventual que choca con RF-07 y RF-15, y un servicio más en Docker.
+
+**Decisión.** Contextos Catálogo, Ventas y Asistente, con eventos de dominio síncronos dentro del proceso (por ejemplo, `OrdenConfirmada` descuenta stock dentro de la misma transacción).
+
+**Justificación.** El Asistente queda como contexto separado que solo opera a través de los casos de uso de los otros, por lo que no puede saltearse validaciones. Los eventos síncronos mantienen el stock siempre consistente.
+
+**Trade-offs.** Más piezas que cada integrante debe poder explicar. Los eventos se usan solo donde hay una reacción real entre contextos.
+
+## 25. Patrones y principios
+
+**Problema.** Qué patrones adoptar como guía, además de SOLID, KISS y DRY.
+
+**Alternativas.**
+- *Solo los que resuelven algo real*: Repository, Adapter y Strategy.
+- *Catálogo más amplio*: suma Factory, State, Facade y Observer, varios sin un problema real que resolver acá.
+- *Principios sin patrones formales*: se usarían repositorios y adaptadores igual, pero sin nombrarlos ni justificarlos.
+
+**Decisión.** Repository (persistencia detrás de puertos), Adapter (Gemini para chat, embeddings y voz detrás de contratos propios) y Strategy (criterios de búsqueda), con SOLID, KISS y DRY como principios.
+
+**Justificación.** Cada patrón protege un eje de cambio concreto: la base de datos, el proveedor de LLM y el algoritmo de búsqueda. Respeta KISS y es defendible.
+
+**Trade-offs.** Lista corta. Un patrón solo se declara si sus participantes existen en el código.
+
+## 26. Flujo de ramas
+
+**Problema.** Cómo fluye el trabajo entre ramas con `main` y `develop`.
+
+**Alternativas.**
+- *Rama por issue → PR a `develop`; `develop` → `main` por milestone*: `main` siempre tiene una versión estable y revisada.
+- *Rama por issue → PR a `develop`; `main` solo al entregar*: menos pasos, sin versiones estables intermedias.
+- *Commits directos a `develop`*: sin ramas ni PRs, sin revisión visible del código generado.
+
+**Decisión.** Una rama por issue, trabajadas de a una, con PR a `develop`. Antes de mergear se corre la skill `code-review`, se publica el resultado en el PR y se corrigen los hallazgos; el merge es por rebase y la rama se elimina. Al cerrar cada milestone, un PR de `develop` a `main` con aprobación del otro integrante. Detalle en `CONTRIBUTING.md`.
+
+**Justificación.** Cada cambio del coding agent queda revisado y con evidencia en su PR; `main` acumula una versión estable por milestone a la que se puede volver.
+
+**Trade-offs.** Más PRs para gestionar. La protección de `main` y la rama por defecto requieren permisos de administrador del repositorio.
+
+**Historial.** Se eligió primero "`main` solo al entregar"; se cambió a un PR por milestone para tener versiones estables intermedias. Durante el milestone 1 se agregaron la review con la skill en cada PR, el merge por rebase y el borrado de la rama al mergear.
+
+## 27. Organización de carpetas: mixta con módulo compartido
+
+**Problema.** Cómo organizar en carpetas los tres contextos y las cuatro capas.
+
+**Alternativas.**
+- *Mixta con módulo compartido*: `src/modules/<contexto>/{domain,application,infrastructure}`, más `src/shared` para lo transversal y `src/app` y `src/ui` como frontend.
+- *Primero por contexto*: `src/<contexto>/{domain,application,infrastructure,ui}`. Contextos autosuficientes; lo común se repite o queda dentro de un contexto.
+- *Primero por capa*: `src/<capa>/<contexto>`. Reglas de ESLint más simples, pero cada contexto queda disperso en cuatro carpetas.
+
+**Decisión.** Organización mixta con `src/shared`.
+
+**Justificación.** Cada contexto queda junto y aislado, y lo transversal (cliente de base de datos, adaptador de Gemini, errores) vive una sola vez en `shared` (DRY). Las reglas de ESLint se expresan por patrones sobre esa estructura.
+
+**Trade-offs.** Hay que decidir caso a caso qué es transversal y qué pertenece a un contexto; `shared` no debe convertirse en un cajón de sastre.
