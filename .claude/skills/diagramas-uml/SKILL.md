@@ -13,7 +13,7 @@ Los diagramas **documentan lo implementado**. Cada clase, mensaje, tabla o depen
 
 - Fuentes: `docs/diagramas/<nn>-<nombre>.drawio` (un diagrama por archivo, numerado).
 - Exportaciones para el documento técnico: `docs/diagramas/export/<nn>-<nombre>.png`.
-- Si el MCP de draw.io está configurado, usarlo para crear y editar; si no, escribir el XML `.drawio` directamente.
+- Escribir el XML `.drawio` en el archivo y abrirlo con el MCP de draw.io (`.mcp.json`) para revisarlo: `open_drawio_xml` con `dark: "false"` para que no se inviertan los colores. Para editar una página de un archivo existente, usar `get_page` y `set_page`. Detalle en `docs/diagramas/README.md`.
 
 ## Diagramas mínimos para la entrega
 
