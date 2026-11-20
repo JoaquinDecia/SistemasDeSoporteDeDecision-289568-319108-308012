@@ -32,6 +32,7 @@
         <mxCell id="sh-e2" value="«use»" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;endSize=10;dashed=1;" edge="1" parent="1" source="sh-app" target="sh-dom"><mxGeometry relative="1" as="geometry"/></mxCell>
         <mxCell id="e-front" value="«use»" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;endSize=10;dashed=1;" edge="1" parent="1" source="frontend" target="modules"><mxGeometry relative="1" as="geometry"/></mxCell>
         <mxCell id="e-shared" value="«use»" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;fontFamily=Arial;fontSize=10;labelBackgroundColor=#FFFFFF;endArrow=open;endFill=0;endSize=10;dashed=1;" edge="1" parent="1" source="modules" target="shared"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="nota" value="Dependencias permitidas por las reglas de import de eslint.config.mjs" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=11;fontStyle=2;" vertex="1" parent="1"><mxGeometry x="40" y="495" width="600" height="20" as="geometry"/></mxCell>
       </root>
     </mxGraphModel>
   </diagram>
