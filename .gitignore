@@ -1,0 +1,63 @@
+# Dependencias
+node_modules/
+.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# Build de Next.js
+.next/
+out/
+build/
+next-env.d.ts
+*.tsbuildinfo
+
+# Tests y reportes
+coverage/
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# Variables de entorno y secretos (solo se versiona el ejemplo)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*.json
+service-account*.json
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Datos locales de Docker
+postgres-data/
+docker-data/
+
+# Editores e IDEs
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+
+# Sistema operativo y OneDrive
+.DS_Store
+Thumbs.db
+desktop.ini
+~$*
+
+# Configuración local del coding agent (lo compartido sí se versiona)
+.claude/settings.local.json
+.claude/worktrees/
+
+# Deploy
+.vercel
