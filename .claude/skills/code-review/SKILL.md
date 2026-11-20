@@ -72,3 +72,10 @@ Reportar hallazgos ordenados por severidad:
 | Menor | legibilidad, nombres, estilo |
 
 Cada hallazgo indica `archivo:línea`, el problema, el escenario concreto en que falla y una corrección sugerida. Si no hay hallazgos, decirlo explícitamente junto con el resultado de lint, typecheck y tests.
+
+## Después de la review
+
+1. Publicar el resultado como comentario del PR (`gh pr comment <n> --body-file <archivo>`), con una tabla `Severidad | Hallazgo | Estado`.
+2. Corregir los hallazgos bloqueantes e importantes en la misma rama, con commits de una línea, y marcarlos como corregidos.
+3. En PRs de issue hacia `develop`, mergear con `gh pr merge <n> --rebase --delete-branch`: la rama se elimina al mergear.
+4. Los PRs de `develop` a `main` no se mergean sin la aprobación de otro integrante.
