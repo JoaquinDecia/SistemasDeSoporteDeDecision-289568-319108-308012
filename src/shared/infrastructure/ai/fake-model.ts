@@ -1,18 +1,25 @@
 import {
   EMBEDDING_DIMENSIONS,
-  type ChatModel,
+  type StructuredChat,
+  type ToolChatModel,
   type EmbeddingModel,
   type TranscriptionModel,
 } from "@/shared/application/ai-models";
 
-export class FakeAiModel implements ChatModel, EmbeddingModel, TranscriptionModel {
+export class FakeAiModel implements ToolChatModel, EmbeddingModel, TranscriptionModel {
   constructor(
     private readonly reply = "Respuesta simulada",
     private readonly transcript = "Transcripción simulada",
+    private readonly simulateTools?: (tools: StructuredChat<unknown>["tools"]) => Promise<unknown>,
   ) {}
 
   async chat(): Promise<string> {
     return this.reply;
+  }
+
+  async structuredChat<T>(options: StructuredChat<T>): Promise<T> {
+    if (!this.simulateTools) throw new Error("Configurá el guion de conversación simulado.");
+    return options.output.parse(await this.simulateTools(options.tools));
   }
 
   async embed(texts: string[]): Promise<number[][]> {

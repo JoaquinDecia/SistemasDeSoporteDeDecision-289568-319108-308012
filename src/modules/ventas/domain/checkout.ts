@@ -1,11 +1,43 @@
+import { DomainError } from "@/shared/domain/domain-error";
+
 type WarehouseStock = { warehouseId: string; onHand: number; reserved: number };
 type StockDeduction = { warehouseId: string; quantity: number };
 type ChargedItem = { unitPrice: string; quantity: number };
 
-export function planStockDeduction(_stock: WarehouseStock[], _quantity: number): StockDeduction[] {
-  return [];
+export function requireQuantity(quantity: number) {
+  if (!Number.isSafeInteger(quantity) || quantity < 1) {
+    throw new DomainError("CANTIDAD_INVALIDA", "Indicá una cantidad entera mayor a cero.");
+  }
 }
 
-export function calculateTotals(_items: ChargedItem[]): { subtotals: string[]; total: string } {
-  return { subtotals: [], total: "0.00" };
+export function requireAvailability(quantity: number, available: number) {
+  if (quantity > available) {
+    throw new DomainError("STOCK_INSUFICIENTE", "No hay stock suficiente para completar la compra.");
+  }
+}
+
+export function planStockDeduction(stock: WarehouseStock[], quantity: number): StockDeduction[] {
+  requireQuantity(quantity);
+  let remaining = quantity;
+  const deductions: StockDeduction[] = [];
+  for (const warehouse of stock) {
+    const units = Math.min(remaining, warehouse.onHand - warehouse.reserved);
+    if (units > 0) deductions.push({ warehouseId: warehouse.warehouseId, quantity: units });
+    remaining -= units;
+    if (remaining === 0) break;
+  }
+  requireAvailability(remaining, 0);
+  return deductions;
+}
+
+export function calculateTotals(items: ChargedItem[]): { subtotals: string[]; total: string } {
+  const cents = items.map(({ unitPrice, quantity }) => BigInt(unitPrice.replace(".", "")) * BigInt(quantity));
+  return {
+    subtotals: cents.map(formatCents),
+    total: formatCents(cents.reduce((sum, value) => sum + value, BigInt(0))),
+  };
+}
+
+function formatCents(cents: bigint) {
+  return `${cents / BigInt(100)}.${String(cents % BigInt(100)).padStart(2, "0")}`;
 }

@@ -1,0 +1,184 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import type { CatalogProduct } from "@/modules/catalogo/application/search-products";
+import { EMPTY_CART, type Cart, type ConfirmedOrder } from "@/modules/ventas/application/checkout";
+
+type CatalogResult = { products: CatalogProduct[]; cart: Cart };
+type ChatResult = { products?: CatalogProduct[]; cart: Cart; reply: string };
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, init);
+  const result: T & { error?: string } = await response.json();
+  if (!response.ok) throw new Error(result.error ?? "No se pudo completar la operación.");
+  return result;
+}
+
+function post<T>(body: Record<string, string>) {
+  return request<T>("/api/compras", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+const price = new Intl.NumberFormat("es-UY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function money(amount: string, currency: string) {
+  return `${currency} ${price.format(Number(amount))}`;
+}
+
+export function Shopping() {
+  const [products, setProducts] = useState<CatalogProduct[]>([]);
+  const [cart, setCart] = useState<Cart>(EMPTY_CART);
+  const [order, setOrder] = useState<ConfirmedOrder>();
+  const [busy, setBusy] = useState<"search" | "chat" | "confirm" | null>("search");
+  const [message, setMessage] = useState("");
+  const [reply, setReply] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void request<CatalogResult>("/api/compras", { signal: controller.signal }).then((result) => {
+      setProducts(result.products);
+      setCart(result.cart);
+    }).catch(() => {
+      if (!controller.signal.aborted) setError("No se pudo cargar el catálogo.");
+    }).finally(() => {
+      if (!controller.signal.aborted) setBusy(null);
+    });
+    return () => controller.abort();
+  }, []);
+
+  async function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy("search");
+    setError("");
+    const values = new FormData(event.currentTarget);
+    const params = new URLSearchParams({ text: String(values.get("text") ?? "") });
+    const maximum = String(values.get("maxPrice") ?? "");
+    if (maximum) params.set("maxPrice", maximum);
+
+    try {
+      const result = await request<CatalogResult>(`/api/compras?${params}`);
+      setProducts(result.products);
+      setCart(result.cart);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "No se pudo buscar.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !message.trim()) return;
+    setBusy("chat");
+    setError("");
+    setOrder(undefined);
+    try {
+      const result = await post<ChatResult>({ action: "chat", message });
+      setReply(result.reply);
+      if (result.products) setProducts(result.products);
+      setCart(result.cart);
+      setMessage("");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "No se pudo enviar la consulta.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function confirm() {
+    if (!cart.token || busy) return;
+    setBusy("confirm");
+    setError("");
+    try {
+      const result = await post<{ order: ConfirmedOrder }>({ action: "confirm", cartToken: cart.token });
+      setOrder(result.order);
+      setCart(EMPTY_CART);
+      setReply("");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "No se pudo confirmar la compra.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <main className="store">
+      <header className="store-header">
+        <h1>MercaNova</h1>
+        <span>Compra de demostración</span>
+      </header>
+      <div className="store-layout">
+        <section className="catalog" aria-labelledby="catalog-title">
+          <h2 id="catalog-title">Catálogo</h2>
+          <form className="search-form" onSubmit={search}>
+            <label>Producto<input name="text" placeholder="Monitor, laptop…" maxLength={160} /></label>
+            <label>Máximo en USD<input name="maxPrice" type="number" min="0.01" step="0.01" /></label>
+            <button type="submit" disabled={Boolean(busy)}>{busy === "search" ? "Buscando…" : "Buscar"}</button>
+          </form>
+          {products.length === 0 && !busy ? <p className="muted">No hay productos para mostrar.</p> : null}
+          <ul className="product-list">
+            {products.map((product) => (
+              <li key={product.id}>
+                <div>
+                  <strong>{product.name}</strong>
+                  <small>{product.available} disponibles</small>
+                </div>
+                <span>{money(product.currentPrice, product.currency)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <aside className="purchase-panel">
+          <section aria-labelledby="assistant-title">
+            <h2 id="assistant-title">Asistente de compras</h2>
+            <form className="chat-form" onSubmit={send}>
+              <label htmlFor="shopping-message">Consulta</label>
+              <textarea
+                id="shopping-message"
+                value={message}
+                onChange={(event) => setMessage(event.target.value)}
+                placeholder="Buscá un monitor de hasta USD 400 y agregá uno al carrito"
+                maxLength={1000}
+                rows={3}
+              />
+              <button type="submit" disabled={Boolean(busy) || !message.trim()}>
+                {busy === "chat" ? "Consultando…" : "Enviar consulta"}
+              </button>
+            </form>
+            {reply ? <p className="notice" role="status">{reply}</p> : null}
+          </section>
+          <section className="receipt" aria-labelledby="cart-title">
+            <h2 id="cart-title">Carrito</h2>
+            {cart.items.length > 0 ? (
+              <>
+                <ul className="cart-list">
+                  {cart.items.map((item) => (
+                    <li key={item.productId}>
+                      <span>{item.quantity} × {item.name}</span>
+                      <span>{money(item.unitPrice, cart.currency)} c/u</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="cart-total"><span>Total</span><strong>{money(cart.total, cart.currency)}</strong></p>
+                <button type="button" onClick={confirm} disabled={Boolean(busy)}>
+                  {busy === "confirm" ? "Confirmando…" : "Confirmar compra"}
+                </button>
+              </>
+            ) : <p className="muted">Tu carrito está vacío.</p>}
+            {order ? (
+              <p className="notice" role="status">
+                Orden <strong>{order.number}</strong> confirmada por {money(order.total, order.currency)}.
+              </p>
+            ) : null}
+          </section>
+          {error ? <p className="error" role="alert">{error}</p> : null}
+        </aside>
+      </div>
+    </main>
+  );
+}
