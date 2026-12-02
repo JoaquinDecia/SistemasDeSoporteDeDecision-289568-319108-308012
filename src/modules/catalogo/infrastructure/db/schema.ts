@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { EMBEDDING_DIMENSIONS } from "@/shared/application/ai-models";
 import {
   boolean,
   check,
@@ -18,8 +19,6 @@ import {
 } from "drizzle-orm/pg-core";
 
 // Las claves primarias son los ids del dataset de la cátedra (decisión 41).
-
-export const EMBEDDING_DIMENSIONS = 768; // decisión 37
 
 export const brands = pgTable("brands", {
   id: text("id").primaryKey(),

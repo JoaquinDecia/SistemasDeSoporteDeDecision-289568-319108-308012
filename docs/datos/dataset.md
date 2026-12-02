@@ -40,7 +40,7 @@ Todo el texto está en inglés.
 ### Pricing
 
 - Moneda única USD, `tax_included = true` en todos: no se calculan impuestos.
-- Se cumple en las 360 filas que `current_price = round(list_price × (1 − discount_percent / 100), 2)`.
+- En las 360 filas, `current_price` coincide con el centavo más cercano a `list_price × (1 − discount_percent / 100)`. En un empate exacto de medio centavo, el Excel usa ambos sentidos de redondeo y el seed conserva el valor publicado.
 - Descuentos: 0 % (170 productos), 5, 10, 15, 20 y 25 %.
 
 ### Inventory
@@ -81,7 +81,7 @@ Cinco depósitos en Uruguay, todos con envío y retiro habilitados: MercaNova Ce
 
 ### Precios (decisión 30)
 
-6. Se guardan `list_price`, `current_price` y `discount_percent`. El seed verifica que cierren con la fórmula de arriba y aborta si alguno no cumple.
+6. Se guardan `list_price`, `current_price` y `discount_percent`. El seed valida la relación al centavo y aborta si la diferencia supera medio centavo.
 7. Se cobra y se filtra siempre por `current_price`. Si `discount_percent > 0`, la UI muestra el precio de lista tachado y el porcentaje.
 8. Impuestos incluidos; no hay cálculo de impuestos.
 
