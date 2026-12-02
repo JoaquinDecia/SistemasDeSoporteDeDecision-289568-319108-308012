@@ -13,7 +13,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "test:int": "vitest run --config vitest.integration.config.mts",
-    "db:bootstrap": "tsx scripts/bootstrap-db.ts"
+    "db:bootstrap": "tsx scripts/bootstrap-db.ts",
+    "test:gemini-tools": "tsx scripts/verify-gemini-tools.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.130",

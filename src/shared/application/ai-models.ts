@@ -1,3 +1,5 @@
+import type { ZodType } from "zod";
+
 export const EMBEDDING_DIMENSIONS = 768;
 
 export type ChatMessage = {
@@ -7,6 +9,24 @@ export type ChatMessage = {
 
 export interface ChatModel {
   chat(messages: ChatMessage[]): Promise<string>;
+}
+
+export type ChatTool = {
+  description: string;
+  inputSchema: ZodType;
+  after?: string;
+  execute(input: unknown): Promise<unknown>;
+};
+
+export type StructuredChat<T> = {
+  system: string;
+  messages: ChatMessage[];
+  tools: Record<string, ChatTool>;
+  output: ZodType<T>;
+};
+
+export interface ToolChatModel extends ChatModel {
+  structuredChat<T>(options: StructuredChat<T>): Promise<T>;
 }
 
 export interface EmbeddingModel {

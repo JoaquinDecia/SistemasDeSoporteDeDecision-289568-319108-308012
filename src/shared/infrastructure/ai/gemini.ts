@@ -1,20 +1,21 @@
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
-import { APICallError, embedMany, generateText } from "ai";
+import { APICallError, dynamicTool, embedMany, generateText, isStepCount, Output } from "ai";
 import {
   AiError,
   EMBEDDING_DIMENSIONS,
   type AudioInput,
   type ChatMessage,
-  type ChatModel,
+  type StructuredChat,
+  type ToolChatModel,
   type EmbeddingModel,
   type TranscriptionModel,
 } from "@/shared/application/ai-models";
 
-const CHAT_MODEL = "gemini-3.1-flash-lite";
+const CHAT_MODEL = "gemini-3.5-flash-lite";
 const EMBEDDING_MODEL = "gemini-embedding-001";
 const REQUEST_TIMEOUT_MS = 30_000;
 
-export class GeminiModel implements ChatModel, EmbeddingModel, TranscriptionModel {
+export class GeminiModel implements ToolChatModel, EmbeddingModel, TranscriptionModel {
   constructor(
     private readonly apiKey = process.env.GEMINI_API_KEY,
     private readonly request?: typeof fetch,
@@ -29,6 +30,37 @@ export class GeminiModel implements ChatModel, EmbeddingModel, TranscriptionMode
         abortSignal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       return text;
+    });
+  }
+
+  structuredChat<T>(options: StructuredChat<T>): Promise<T> {
+    const entries = Object.entries(options.tools);
+    return this.call(async (google) => {
+      const result = await generateText({
+        model: google(CHAT_MODEL),
+        system: options.system,
+        messages: options.messages,
+        tools: Object.fromEntries(entries.map(([name, spec]) => [
+          name, dynamicTool({
+            description: spec.description,
+            inputSchema: spec.inputSchema,
+            execute: spec.execute,
+          }),
+        ])),
+        output: Output.object({ schema: options.output }),
+        stopWhen: isStepCount(entries.length + 2),
+        prepareStep: ({ steps }) => {
+          const usedTools = new Set(steps.flatMap((step) => step.toolCalls.map((call) => call.toolName)));
+          const activeTools = entries
+            .filter(([name, { after }]) => !usedTools.has(name) && (!after || usedTools.has(after)))
+            .map(([name]) => name);
+          return { activeTools, toolChoice: activeTools.length > 0 ? "auto" : "none" };
+        },
+        providerOptions: { google: { thinkingConfig: { thinkingLevel: "low" } } },
+        maxRetries: 0,
+        abortSignal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      return result.output;
     });
   }
 
