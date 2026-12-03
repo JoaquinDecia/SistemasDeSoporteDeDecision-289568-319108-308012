@@ -1,40 +1,68 @@
-import { and, asc, eq, gt, ilike, lte, or } from "drizzle-orm";
+import { and, asc, cosineDistance, eq, gt, ilike, isNotNull, lte, or, sql } from "drizzle-orm";
 import type { CatalogSearch, ProductFilters } from "@/modules/catalogo/application/search-products";
 import { productAvailability } from "@/modules/ventas/infrastructure/db/schema";
+import { AiError, EMBEDDING_DIMENSIONS, type EmbeddingModel } from "@/shared/application/ai-models";
 import type { Database } from "@/shared/infrastructure/db/client";
-import { categories, prices, products } from "./schema";
+import { catalogText, escapeLike } from "./catalog-text";
+import { brands, categories, prices, products } from "./schema";
+
+type SearchStrategy = "filters" | "semantic" | "hybrid";
+const LIMIT = 8;
 
 export class PostgresCatalogSearch implements CatalogSearch {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    private readonly embeddings?: EmbeddingModel,
+    private readonly strategy: SearchStrategy = "filters",
+  ) {}
 
-  search(filters: ProductFilters) {
-    const words = filters.text?.trim().split(/\s+/).filter(Boolean) ?? [];
-    const textFilters = words.map((word) => {
-      const pattern = `%${word.replace(/[\\%_]/g, "\\$&")}%`;
-      return or(
-        ilike(products.name, pattern),
-        ilike(categories.name, pattern),
-        ilike(products.shortDescription, pattern),
-        ilike(products.sku, pattern),
-      );
-    });
-    return this.db.select({
+  async search(filters: ProductFilters) {
+    const text = filters.text?.trim();
+    const lexical = catalogText(text);
+    const hardFilters = and(
+      eq(products.active, true),
+      gt(productAvailability.availableQty, 0),
+      filters.maxPrice === undefined ? undefined : lte(prices.currentPrice, String(filters.maxPrice)),
+      filters.category ? or(eq(categories.id, filters.category), ilike(categories.name, escapeLike(filters.category))) : undefined,
+      filters.brand ? or(eq(brands.id, filters.brand), ilike(brands.name, escapeLike(filters.brand))) : undefined,
+    );
+    const base = () => this.db.select({
       id: products.id,
       name: products.name,
       currentPrice: prices.currentPrice,
       currency: prices.currency,
       available: productAvailability.availableQty,
     }).from(products)
+      .innerJoin(brands, eq(products.brandId, brands.id))
       .innerJoin(categories, eq(products.categoryId, categories.id))
-      .innerJoin(prices, eq(products.id, prices.productId))
-      .innerJoin(productAvailability, eq(products.id, productAvailability.productId))
-      .where(and(
-        eq(products.active, true),
-        gt(productAvailability.availableQty, 0),
-        filters.maxPrice === undefined ? undefined : lte(prices.currentPrice, String(filters.maxPrice)),
-        ...textFilters,
-      ))
-      .orderBy(asc(prices.currentPrice), asc(products.id))
-      .limit(8);
+      .innerJoin(prices, eq(prices.productId, products.id))
+      .innerJoin(productAvailability, eq(productAvailability.productId, products.id));
+
+    const fallback = () => base().where(and(hardFilters, lexical))
+      .orderBy(asc(prices.currentPrice), asc(products.id)).limit(LIMIT);
+    if (!text || !this.embeddings || this.strategy === "filters") return fallback();
+
+    let vector: number[] | undefined;
+    try {
+      [vector] = await this.embeddings.embed([text], "query");
+    } catch (error) {
+      if (!(error instanceof AiError)) throw error;
+      return fallback();
+    }
+    if (!vector || vector.length !== EMBEDDING_DIMENSIONS || !vector.every(Number.isFinite) ||
+      !vector.some((value) => value !== 0)) return fallback();
+
+    const distance = cosineDistance(products.embedding, vector);
+    const rank = this.strategy === "hybrid" && lexical
+      ? sql<number>`(${distance}) - CASE WHEN ${lexical} THEN 0.25 ELSE 0 END`
+      : distance;
+    const semantic = await base().where(and(hardFilters, isNotNull(products.embedding)))
+      .orderBy(asc(rank), asc(prices.currentPrice), asc(products.id)).limit(LIMIT);
+    if (!semantic.length) return fallback();
+    if (this.strategy !== "hybrid" || semantic.length === LIMIT) return semantic;
+
+    const ids = new Set(semantic.map(({ id }) => id));
+    const lexicalResults = await fallback();
+    return [...semantic, ...lexicalResults.filter(({ id }) => !ids.has(id))].slice(0, LIMIT);
   }
 }
