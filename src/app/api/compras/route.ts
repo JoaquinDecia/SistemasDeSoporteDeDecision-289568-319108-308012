@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { PostgresCatalogBrowse } from "@/modules/catalogo/infrastructure/db/catalog-browse";
 import { runShoppingChat } from "@/modules/asistente/application/shopping-chat";
 import { PostgresCatalogSearch } from "@/modules/catalogo/infrastructure/db/catalog-search";
 import { EMPTY_CART } from "@/modules/ventas/application/checkout";
@@ -15,6 +16,9 @@ const COOKIE_NAME = "mercanova_session";
 const uuid = z.uuid();
 const filters = z.object({
   text: z.string().trim().max(160).optional(),
+  category: z.string().trim().min(1).max(100).optional(),
+  brand: z.string().trim().min(1).max(100).optional(),
+  productId: z.string().trim().min(1).max(100).optional(),
   maxPrice: z.coerce.number().positive().max(99_999_999).optional(),
 });
 const action = z.discriminatedUnion("action", [
@@ -30,18 +34,28 @@ function readSession(request: NextRequest) {
 export async function GET(request: NextRequest) {
   const parsed = filters.safeParse({
     text: request.nextUrl.searchParams.get("text") ?? undefined,
+    category: request.nextUrl.searchParams.get("category") ?? undefined,
+    brand: request.nextUrl.searchParams.get("brand") ?? undefined,
+    productId: request.nextUrl.searchParams.get("productId") ?? undefined,
     maxPrice: request.nextUrl.searchParams.get("maxPrice") ?? undefined,
   });
   if (!parsed.success) return NextResponse.json({ error: "Revisá los filtros de búsqueda." }, { status: 400 });
 
   try {
     const db = getDb();
+    const catalog = new PostgresCatalogBrowse(db);
+    if (parsed.data.productId) {
+      const detail = await catalog.detail(parsed.data.productId);
+      return withSession(detail ? NextResponse.json(detail) :
+        NextResponse.json({ error: "No encontramos ese producto." }, { status: 404 }), request);
+    }
     const session = await resolveSession(db, readSession(request));
-    const [products, cart] = await Promise.all([
-      new PostgresCatalogSearch(db).search(parsed.data),
+    const [products, cart, options] = await Promise.all([
+      catalog.list(parsed.data),
       session.created ? EMPTY_CART : new PostgresCheckout(db).read(session.id),
+      catalog.options(),
     ]);
-    return withSession(NextResponse.json({ products, cart }), request, session.created ? session.id : undefined);
+    return withSession(NextResponse.json({ products, cart, options }), request, session.created ? session.id : undefined);
   } catch (error) {
     return errorResponse(error);
   }
