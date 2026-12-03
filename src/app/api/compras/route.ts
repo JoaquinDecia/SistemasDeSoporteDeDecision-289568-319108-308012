@@ -83,7 +83,8 @@ export async function POST(request: NextRequest) {
     const session = await resolveSession(db, sessionId);
     if (session.created) newSessionId = session.id;
     sessionId = session.id;
-    const result = await runShoppingChat(parsed.data.message, sessionId, new GeminiModel(), new PostgresCatalogSearch(db), checkout);
+    const model = new GeminiModel();
+    const result = await runShoppingChat(parsed.data.message, sessionId, model, new PostgresCatalogSearch(db, model, "hybrid"), checkout);
     response = NextResponse.json(result);
   } catch (error) {
     response = errorResponse(error);

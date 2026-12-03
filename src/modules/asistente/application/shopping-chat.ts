@@ -6,6 +6,8 @@ import type { ToolChatModel } from "@/shared/application/ai-models";
 const searchInput = z.object({
   texto: z.string().trim().min(2).max(160).nullable(),
   precioMaximo: z.number().positive().max(99_999_999).nullable(),
+  categoria: z.string().trim().min(1).max(100).nullable().optional(),
+  marca: z.string().trim().min(1).max(100).nullable().optional(),
 });
 
 const addInput = z.object({
@@ -34,6 +36,7 @@ export async function runShoppingChat(
       "Si sabés qué producto busca el usuario, usá buscar_productos.",
       "Usá términos cortos del catálogo, que está en inglés. Por ejemplo monitor, laptop o headphones.",
       "Respetá el precio máximo indicado en USD. Si no lo indica, usá null.",
+      "Si el usuario exige una categoría o marca, pasá sus nombres del catálogo; si no, omitilos.",
       "Solo si el usuario pide agregar al carrito, llamá agregar_al_carrito una vez con un ID devuelto por la búsqueda.",
       "Si pide un producto sin elegir uno de los resultados, podés tomar el más económico. Usá cantidad 1 si no la indica.",
       "La confirmación de la orden se hace en la interfaz. Nunca confirmes una compra.",
@@ -46,9 +49,10 @@ export async function runShoppingChat(
         description: "Busca productos activos con stock mediante texto y precio máximo en USD.",
         inputSchema: searchInput,
         async execute(input) {
-          const { texto, precioMaximo } = searchInput.parse(input);
+          const { texto, precioMaximo, categoria, marca } = searchInput.parse(input);
           outcome.products = await catalog.search({
             text: texto ?? undefined, maxPrice: precioMaximo ?? undefined,
+            category: categoria ?? undefined, brand: marca ?? undefined,
           });
           return outcome.products;
         },

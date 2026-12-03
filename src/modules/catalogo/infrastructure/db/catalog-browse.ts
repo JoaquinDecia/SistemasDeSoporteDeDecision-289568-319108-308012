@@ -1,7 +1,8 @@
-import { and, asc, eq, ilike, lte, or } from "drizzle-orm";
+import { and, asc, eq, lte } from "drizzle-orm";
 import type { BrowseFilters, CatalogBrowse } from "@/modules/catalogo/application/browse-catalog";
 import { productAvailability } from "@/modules/ventas/infrastructure/db/schema";
 import type { Database } from "@/shared/infrastructure/db/client";
+import { catalogText } from "./catalog-text";
 import { brands, categories, prices, productSpecs, products } from "./schema";
 
 const selection = {
@@ -13,12 +14,7 @@ export class PostgresCatalogBrowse implements CatalogBrowse {
   constructor(private readonly db: Database) {}
 
   list(filters: BrowseFilters) {
-    const words = filters.text?.trim().split(/\s+/).filter(Boolean) ?? [];
-    const textFilters = words.map((word) => {
-      const pattern = "%" + word.replace(/[\\%_]/g, "\\$&") + "%";
-      return or(ilike(products.name, pattern), ilike(products.sku, pattern),
-        ilike(products.shortDescription, pattern), ilike(categories.name, pattern));
-    });
+    const textFilter = catalogText(filters.text);
     return this.db.select(selection).from(products)
       .innerJoin(categories, eq(products.categoryId, categories.id))
       .innerJoin(prices, eq(prices.productId, products.id))
@@ -27,7 +23,7 @@ export class PostgresCatalogBrowse implements CatalogBrowse {
         filters.category ? eq(products.categoryId, filters.category) : undefined,
         filters.brand ? eq(products.brandId, filters.brand) : undefined,
         filters.maxPrice === undefined ? undefined : lte(prices.currentPrice, String(filters.maxPrice)),
-        ...textFilters))
+        textFilter))
       .orderBy(asc(prices.currentPrice), asc(products.id));
   }
 

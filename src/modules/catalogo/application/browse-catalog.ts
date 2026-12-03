@@ -1,6 +1,6 @@
 import type { CatalogProduct, ProductFilters } from "./search-products";
 
-export type BrowseFilters = ProductFilters & { category?: string; brand?: string };
+export type BrowseFilters = ProductFilters;
 export type CatalogOptions = {
   categories: { id: string; name: string }[];
   brands: { id: string; name: string }[];
