@@ -1,7 +1,8 @@
 import { z } from "zod";
 import type { CatalogProduct, CatalogSearch } from "@/modules/catalogo/application/search-products";
 import type { Checkout } from "@/modules/ventas/application/checkout";
-import type { ToolChatModel } from "@/shared/application/ai-models";
+import type { ChatMessage, ToolChatModel } from "@/shared/application/ai-models";
+import { HISTORY_WINDOW, type ChatEvent } from "./conversation";
 
 const searchInput = z.object({
   texto: z.string().trim().min(2).max(160).nullable(),
@@ -25,6 +26,11 @@ export async function runShoppingChat(
   model: ToolChatModel,
   catalog: CatalogSearch,
   checkout: Checkout,
+  options?: {
+    history: ChatMessage[];
+    emit(event: ChatEvent): void;
+    signal: AbortSignal;
+  },
 ) {
   const outcome: {
     products?: CatalogProduct[];
@@ -42,7 +48,9 @@ export async function runShoppingChat(
       "La confirmación de la orden se hace en la interfaz. Nunca confirmes una compra.",
       "Al terminar devolvé únicamente la interpretación estructurada solicitada.",
     ].join(" "),
-    messages: [{ role: "user", content: message }],
+    messages: [...(options?.history.slice(-HISTORY_WINDOW) ?? []), { role: "user", content: message }],
+    stream: Boolean(options),
+    signal: options?.signal,
     output: interpretation,
     tools: {
       buscar_productos: {
@@ -50,10 +58,12 @@ export async function runShoppingChat(
         inputSchema: searchInput,
         async execute(input) {
           const { texto, precioMaximo, categoria, marca } = searchInput.parse(input);
+          options?.emit({ type: "status", message: "Buscando en el catálogo…" });
           outcome.products = await catalog.search({
             text: texto ?? undefined, maxPrice: precioMaximo ?? undefined,
             category: categoria ?? undefined, brand: marca ?? undefined,
           });
+          options?.emit({ type: "products", products: outcome.products });
           return outcome.products;
         },
       },
@@ -73,6 +83,7 @@ export async function runShoppingChat(
     },
   });
 
+  options?.signal.throwIfAborted();
   const cart = outcome.addition
     ? await checkout.add(sessionId, outcome.addition.productoId, outcome.addition.cantidad)
     : await checkout.read(sessionId);
