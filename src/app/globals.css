@@ -17,7 +17,7 @@ body {
   font: 1rem/1.5 system-ui, sans-serif;
 }
 
-button, input, textarea { font: inherit; }
+button, input, textarea, select { font: inherit; }
 
 button {
   min-height: 2.75rem;
@@ -34,7 +34,7 @@ button:hover:not(:disabled) { background: #3b205e; }
 button:disabled { opacity: 0.55; cursor: default; }
 :focus-visible { outline: 3px solid #7744b3; outline-offset: 3px; }
 
-input, textarea {
+input, textarea, select {
   width: 100%;
   min-height: 2.75rem;
   padding: 0.55rem 0.65rem;
@@ -72,7 +72,7 @@ h2 { margin-bottom: 1rem; line-height: 1.2; font-size: 1.3rem; letter-spacing: -
 
 .search-form {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(7rem, 11rem) max-content;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: end;
   gap: 0.65rem;
   margin-bottom: 1.15rem;
