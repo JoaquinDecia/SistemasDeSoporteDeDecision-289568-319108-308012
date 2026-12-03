@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { describe, expect, it, vi } from "vitest";
 import { GeminiModel } from "./gemini";
 
@@ -55,5 +56,25 @@ describe("GeminiModel", () => {
     expect(JSON.parse(String(options?.body))).toMatchObject({
       contents: [{ parts: [expect.anything(), { inlineData: { mimeType: "audio/wav", data: "AQID" } }] }],
     });
+  });
+  it("interpreta una respuesta estructurada a través del streaming del proveedor", async () => {
+    function chunk(text: string, finishReason?: string) {
+      return "data: " + JSON.stringify({
+        candidates: [{ index: 0, content: { role: "model", parts: [{ text }] }, finishReason }],
+      }) + "\n\n";
+    }
+    const body = chunk('{"faltaTipo') + chunk('DeProducto":true}', "STOP");
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(body, {
+      headers: { "Content-Type": "text/event-stream" },
+    }));
+    const model = new GeminiModel("clave-de-prueba", request);
+    await expect(model.structuredChat({
+      system: "Probá la interpretación.",
+      messages: [{ role: "user", content: "Hola" }],
+      output: z.object({ faltaTipoDeProducto: z.boolean() }),
+      tools: {},
+      stream: true,
+    })).resolves.toEqual({ faltaTipoDeProducto: true });
+    expect(String(request.mock.calls[0]?.[0])).toContain("streamGenerateContent");
   });
 });

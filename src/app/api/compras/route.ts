@@ -2,7 +2,8 @@ import { eq } from "drizzle-orm";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { PostgresCatalogBrowse } from "@/modules/catalogo/infrastructure/db/catalog-browse";
-import { runShoppingChat } from "@/modules/asistente/application/shopping-chat";
+import { PostgresConversations } from "@/modules/asistente/infrastructure/db/postgres-conversations";
+import { chatResponse } from "./chat-response";
 import { PostgresCatalogSearch } from "@/modules/catalogo/infrastructure/db/catalog-search";
 import { EMPTY_CART } from "@/modules/ventas/application/checkout";
 import { PostgresCheckout } from "@/modules/ventas/infrastructure/db/postgres-checkout";
@@ -50,12 +51,13 @@ export async function GET(request: NextRequest) {
         NextResponse.json({ error: "No encontramos ese producto." }, { status: 404 }), request);
     }
     const session = await resolveSession(db, readSession(request));
-    const [products, cart, options] = await Promise.all([
+    const [products, cart, options, history] = await Promise.all([
       catalog.list(parsed.data),
       session.created ? EMPTY_CART : new PostgresCheckout(db).read(session.id),
       catalog.options(),
+      session.created ? [] : new PostgresConversations(db).read(session.id),
     ]);
-    return withSession(NextResponse.json({ products, cart, options }), request, session.created ? session.id : undefined);
+    return withSession(NextResponse.json({ products, cart, options, history }), request, session.created ? session.id : undefined);
   } catch (error) {
     return errorResponse(error);
   }
@@ -84,8 +86,9 @@ export async function POST(request: NextRequest) {
     if (session.created) newSessionId = session.id;
     sessionId = session.id;
     const model = new GeminiModel();
-    const result = await runShoppingChat(parsed.data.message, sessionId, model, new PostgresCatalogSearch(db, model, "hybrid"), checkout);
-    response = NextResponse.json(result);
+    response = chatResponse({ message: parsed.data.message, sessionId, signal: request.signal }, {
+      model, catalog: new PostgresCatalogSearch(db, model, "hybrid"), checkout, conversations: new PostgresConversations(db),
+    });
   } catch (error) {
     response = errorResponse(error);
   }

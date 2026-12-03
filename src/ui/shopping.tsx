@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import type { ChatMessage } from "@/shared/application/ai-models";
+import { readChatStream } from "./chat-stream";
 import type { CatalogDetail, CatalogOptions } from "@/modules/catalogo/application/browse-catalog";
 import type { CatalogProduct } from "@/modules/catalogo/application/search-products";
 import { EMPTY_CART, type Cart, type ConfirmedOrder } from "@/modules/ventas/application/checkout";
 
-type CatalogResult = { products: CatalogProduct[]; cart: Cart; options: CatalogOptions };
-type ChatResult = { products?: CatalogProduct[]; cart: Cart; reply: string };
+type CatalogResult = { products: CatalogProduct[]; cart: Cart; options: CatalogOptions; history: ChatMessage[] };
+
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
@@ -46,12 +48,14 @@ export function Shopping() {
   const [order, setOrder] = useState<ConfirmedOrder>();
   const [busy, setBusy] = useState<"search" | "chat" | "confirm" | null>("search");
   const [message, setMessage] = useState("");
-  const [reply, setReply] = useState("");
+  const [history, setHistory] = useState<ChatMessage[]>([]);
+  const [status, setStatus] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
     void request<CatalogResult>("/api/compras", { signal: controller.signal }).then((result) => {
+      setHistory(result.history);
       setOptions(result.options);
       setProducts(result.products);
       setCart(result.cart);
@@ -109,14 +113,27 @@ export function Shopping() {
     setBusy("chat");
     setError("");
     try {
-      const result = await post<ChatResult>({ action: "chat", message });
-      setReply(result.reply);
-      setRecommendations(result.products ?? []);
-      setCart(result.cart);
-      setMessage("");
+      setRecommendations([]);
+      const response = await fetch("/api/compras", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "chat", message }),
+      });
+      if (!response.ok || !response.body) throw new Error("No se pudo iniciar el chat.");
+      await readChatStream(response.body, (event) => {
+        if (event.type === "status") setStatus(event.message);
+        if (event.type === "products") setRecommendations(event.products);
+        if (event.type === "done") {
+          setHistory((current) => [...current, { role: "user", content: message }, { role: "assistant", content: event.reply }]);
+          setCart(event.cart);
+          setMessage("");
+        }
+      });
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "No se pudo enviar la consulta.");
+      setRecommendations([]);
     } finally {
+      setStatus("");
       setBusy(null);
     }
   }
@@ -130,7 +147,7 @@ export function Shopping() {
       setOrder(result.order);
       setView("orders");
       setCart(EMPTY_CART);
-      setReply("");
+      setStatus("");
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "No se pudo confirmar la compra.");
     } finally {
@@ -232,7 +249,12 @@ export function Shopping() {
                 {busy === "chat" ? "Consultando…" : "Enviar consulta"}
               </button>
             </form>
-            {reply ? <p className="notice" role="status">{reply}</p> : null}
+            {history.length > 0 && <ol aria-label="Conversación" className="chat-history">
+              {history.map((entry, index) => <li key={index}>
+                <strong>{entry.role === "user" ? "Vos" : "Asistente"}: </strong>{entry.content}
+              </li>)}
+            </ol>}
+            {status ? <p className="notice" role="status">{status}</p> : null}
             {recommendations.length > 0 && <section className="chat-results" aria-label="Productos recomendados">
               <ul className="product-list">
                 {recommendations.map((product) => <li key={product.id}>
