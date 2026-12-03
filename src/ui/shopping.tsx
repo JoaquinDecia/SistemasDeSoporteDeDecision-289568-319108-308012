@@ -29,7 +29,16 @@ function money(amount: string, currency: string) {
   return `${currency} ${price.format(Number(amount))}`;
 }
 
+const views = {
+  catalog: "Catálogo",
+  cart: "Carrito",
+  checkout: "Checkout",
+  orders: "Órdenes",
+};
+
 export function Shopping() {
+  const [view, setView] = useState<keyof typeof views>("catalog");
+  const [recommendations, setRecommendations] = useState<CatalogProduct[]>([]);
   const [options, setOptions] = useState<CatalogOptions>({ categories: [], brands: [] });
   const [detail, setDetail] = useState<CatalogDetail>();
   const [products, setProducts] = useState<CatalogProduct[]>([]);
@@ -99,11 +108,10 @@ export function Shopping() {
     if (busy || !message.trim()) return;
     setBusy("chat");
     setError("");
-    setOrder(undefined);
     try {
       const result = await post<ChatResult>({ action: "chat", message });
       setReply(result.reply);
-      if (result.products) setProducts(result.products);
+      setRecommendations(result.products ?? []);
       setCart(result.cart);
       setMessage("");
     } catch (failure) {
@@ -120,6 +128,7 @@ export function Shopping() {
     try {
       const result = await post<{ order: ConfirmedOrder }>({ action: "confirm", cartToken: cart.token });
       setOrder(result.order);
+      setView("orders");
       setCart(EMPTY_CART);
       setReply("");
     } catch (failure) {
@@ -135,8 +144,16 @@ export function Shopping() {
         <h1>MercaNova</h1>
         <span>Compra de demostración</span>
       </header>
+      <nav className="store-navigation" aria-label="Secciones de la tienda">
+        {(Object.keys(views) as (keyof typeof views)[]).map((key) => (
+          <button key={key} type="button" aria-current={view === key ? "page" : undefined}
+            onClick={() => setView(key)}>
+            {views[key]}{key === "cart" ? " (" + cart.items.reduce((sum, item) => sum + item.quantity, 0) + ")" : ""}
+          </button>
+        ))}
+      </nav>
       <div className="store-layout">
-        <section className="catalog" aria-labelledby="catalog-title">
+        <section className="catalog" aria-labelledby="catalog-title" hidden={view !== "catalog"}>
           <h2 id="catalog-title">Catálogo</h2>
           <form className="search-form" onSubmit={search}>
             <label>Producto<input name="text" placeholder="Monitor, laptop…" maxLength={160} /></label>
@@ -173,6 +190,31 @@ export function Shopping() {
           </ul>
 
         </section>
+        {(view === "cart" || view === "checkout") && (
+          <section className="receipt" aria-labelledby="cart-title">
+            <h2 id="cart-title">{views[view]}</h2>
+            {cart.items.length ? <>
+              <ul className="cart-list">
+                {cart.items.map((item) => <li key={item.productId}>
+                  <span>{item.quantity} × {item.name}</span>
+                  <span>{money(item.unitPrice, cart.currency)} c/u</span>
+                </li>)}
+              </ul>
+              <p className="cart-total"><span>Total</span><strong>{money(cart.total, cart.currency)}</strong></p>
+              {view === "cart" ?
+                <button type="button" onClick={() => setView("checkout")}>Ir al checkout</button> :
+                <button type="button" onClick={confirm} disabled={Boolean(busy)}>
+                  {busy === "confirm" ? "Confirmando." : "Confirmar compra"}
+                </button>}
+            </> : <p className="muted">Tu carrito está vacío.</p>}
+          </section>
+        )}
+        {view === "orders" && <section className="receipt" aria-labelledby="orders-title">
+          <h2 id="orders-title">Órdenes</h2>
+          {order ? <p className="notice" role="status">
+            Orden <strong>{order.number}</strong> confirmada por {money(order.total, order.currency)}.
+          </p> : <p className="muted">Todavía no hay una orden confirmada en esta visita.</p>}
+        </section>}
         <aside className="purchase-panel">
           <section aria-labelledby="assistant-title">
             <h2 id="assistant-title">Asistente de compras</h2>
@@ -191,30 +233,28 @@ export function Shopping() {
               </button>
             </form>
             {reply ? <p className="notice" role="status">{reply}</p> : null}
-          </section>
-          <section className="receipt" aria-labelledby="cart-title">
-            <h2 id="cart-title">Carrito</h2>
-            {cart.items.length > 0 ? (
-              <>
-                <ul className="cart-list">
-                  {cart.items.map((item) => (
-                    <li key={item.productId}>
-                      <span>{item.quantity} × {item.name}</span>
-                      <span>{money(item.unitPrice, cart.currency)} c/u</span>
-                    </li>
-                  ))}
-                </ul>
-                <p className="cart-total"><span>Total</span><strong>{money(cart.total, cart.currency)}</strong></p>
-                <button type="button" onClick={confirm} disabled={Boolean(busy)}>
-                  {busy === "confirm" ? "Confirmando…" : "Confirmar compra"}
-                </button>
-              </>
-            ) : <p className="muted">Tu carrito está vacío.</p>}
-            {order ? (
-              <p className="notice" role="status">
-                Orden <strong>{order.number}</strong> confirmada por {money(order.total, order.currency)}.
-              </p>
-            ) : null}
+            {recommendations.length > 0 && <section className="chat-results" aria-label="Productos recomendados">
+              <ul className="product-list">
+                {recommendations.map((product) => <li key={product.id}>
+                  <strong>{product.name}</strong>
+                  <span>{money(product.currentPrice, product.currency)}</span>
+                </li>)}
+              </ul>
+              {recommendations.length > 1 && <details>
+                <summary>Ver tabla de resultados</summary>
+                <div className="chat-table">
+                  <table>
+                    <caption>Precio y disponibilidad</caption>
+                    <thead><tr><th scope="col">Producto</th><th scope="col">Precio</th><th scope="col">Stock</th></tr></thead>
+                    <tbody>{recommendations.map((product) => <tr key={product.id}>
+                      <th scope="row">{product.name}</th>
+                      <td>{money(product.currentPrice, product.currency)}</td>
+                      <td>{product.available}</td>
+                    </tr>)}</tbody>
+                  </table>
+                </div>
+              </details>}
+            </section>}
           </section>
           {error ? <p className="error" role="alert">{error}</p> : null}
         </aside>
