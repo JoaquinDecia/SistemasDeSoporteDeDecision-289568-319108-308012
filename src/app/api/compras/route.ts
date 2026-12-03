@@ -8,7 +8,7 @@ import { PostgresCheckout } from "@/modules/ventas/infrastructure/db/postgres-ch
 import { AiError } from "@/shared/application/ai-models";
 import { DomainError } from "@/shared/domain/domain-error";
 import { GeminiModel } from "@/shared/infrastructure/ai/gemini";
-import { getDb } from "@/shared/infrastructure/db/client";
+import { getDb, type Database } from "@/shared/infrastructure/db/client";
 import { sessions } from "@/shared/infrastructure/db/sessions.schema";
 
 const COOKIE_NAME = "mercanova_session";
@@ -36,12 +36,12 @@ export async function GET(request: NextRequest) {
 
   try {
     const db = getDb();
-    const sessionId = readSession(request);
+    const session = await resolveSession(db, readSession(request));
     const [products, cart] = await Promise.all([
       new PostgresCatalogSearch(db).search(parsed.data),
-      sessionId ? new PostgresCheckout(db).read(sessionId) : EMPTY_CART,
+      session.created ? EMPTY_CART : new PostgresCheckout(db).read(session.id),
     ]);
-    return NextResponse.json({ products, cart });
+    return withSession(NextResponse.json({ products, cart }), request, session.created ? session.id : undefined);
   } catch (error) {
     return errorResponse(error);
   }
@@ -66,21 +66,29 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ order });
     }
 
-    const [existing] = sessionId
-      ? await db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId))
-      : [];
-    if (!existing) {
-      const [created] = await db.insert(sessions).values({}).returning({ id: sessions.id });
-      newSessionId = created.id;
-      sessionId = created.id;
-    } else {
-      sessionId = existing.id;
-    }
+    const session = await resolveSession(db, sessionId);
+    if (session.created) newSessionId = session.id;
+    sessionId = session.id;
     const result = await runShoppingChat(parsed.data.message, sessionId, new GeminiModel(), new PostgresCatalogSearch(db), checkout);
     response = NextResponse.json(result);
   } catch (error) {
     response = errorResponse(error);
   }
+  return withSession(response, request, newSessionId);
+}
+
+async function resolveSession(db: Database, id?: string) {
+  const [existing] = id
+    ? await db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, id))
+    : [];
+  if (existing) return { id: existing.id, created: false };
+
+  const [created] = await db.insert(sessions).values({}).returning({ id: sessions.id });
+  return { id: created.id, created: true };
+}
+
+function withSession(response: NextResponse, request: NextRequest, newSessionId?: string) {
+  response.headers.set("Cache-Control", "private, no-store");
   if (newSessionId) {
     response.cookies.set(COOKIE_NAME, newSessionId, {
       httpOnly: true, sameSite: "strict", secure: request.nextUrl.protocol === "https:", path: "/",
