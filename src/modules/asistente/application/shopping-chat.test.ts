@@ -81,6 +81,58 @@ describe("comparación de productos", () => {
 });
 
 describe("herramientas de lectura", () => {
+  it("descarta una referencia exacta que no cumple los filtros de categoría y marca", async () => {
+    const product = { id: "MN-SSD-0004", name: "SSD", currentPrice: "149.00", currency: "USD", available: 3, active: true };
+    const search = vi.fn(async () => []);
+    const catalog = { search, exact: async () => product };
+    const emit = vi.fn();
+    const model: ToolChatModel = {
+      async chat() { throw new Error("No se esperaba texto libre"); },
+      async structuredChat(call) {
+        if (!call.tools.buscar_productos) return call.output.parse({
+          tipoProducto: "SSD", uso: null, presupuestoMaximo: 200, faltantes: [], referenciaExacta: product.id,
+        });
+        await call.tools.buscar_productos.execute({ texto: "SSD", precioMaximo: 300, categoria: "Monitors", marca: "Otra" });
+        return call.output.parse({ faltaTipoDeProducto: false });
+      },
+    };
+
+    const turn = await prepareShoppingChat("Buscá MN-SSD-0004 en monitores de Otra hasta USD 200", model, catalog, {
+      history: [], emit, signal: new AbortController().signal,
+    });
+
+    expect(search).toHaveBeenCalledWith({
+      productId: product.id, maxPrice: 200, category: "Monitors", brand: "Otra",
+    });
+    expect(turn.reply).toMatch(/no encontré productos disponibles/i);
+    expect(emit).toHaveBeenCalledWith({ type: "products", products: [] });
+  });
+
+  it("avisa cuando el catálogo no respalda el uso específico de una recomendación", async () => {
+    const product = { id: "P-1", name: "Monitor Uno", currentPrice: "149.00", currency: "USD", available: 3,
+      brand: "Uno", category: "Monitors", description: "Monitor IPS", specs: [], recommendedFor: ["office work"] };
+    const catalog = { search: async () => [product], detail: async () => product };
+    const emit = vi.fn();
+    const model: ToolChatModel = {
+      async chat() { throw new Error("No se esperaba texto libre"); },
+      async structuredChat(call) {
+        if (!call.tools.buscar_productos) return call.output.parse({
+          tipoProducto: "monitor", uso: "arquitectura BIM con Archicad", presupuestoMaximo: 200, faltantes: [],
+        });
+        await call.tools.buscar_productos.execute({ texto: "monitor", precioMaximo: 200 });
+        return call.output.parse({ faltaTipoDeProducto: false });
+      },
+    };
+
+    await prepareShoppingChat("Monitor para arquitectura BIM con Archicad hasta USD 200", model, catalog, {
+      history: [], emit, signal: new AbortController().signal,
+    });
+
+    expect(emit).toHaveBeenCalledWith({ type: "products", products: [expect.objectContaining({
+      id: "P-1", reason: expect.stringMatching(/dentro de tu presupuesto.*catálogo no confirma.*Archicad/),
+    })] });
+  });
+
   it("lee el detalle y emite una tarjeta con precio, stock y motivo basados en el catálogo", async () => {
     const product = { id: "P-1", name: "Monitor Uno", currentPrice: "149.00", currency: "USD", available: 3,
       brand: "Uno", category: "Monitors", description: "Monitor IPS", specs: [], recommendedFor: ["office work"] };

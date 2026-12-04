@@ -28,6 +28,17 @@ describe("catálogo de la tienda", () => {
     expect(await catalog.alternatives(sample.id, 0.01)).toEqual([]);
   });
 
+  it("distingue un nombre exacto compartido de una referencia inexistente", async () => {
+    const catalog = new PostgresCatalogBrowse(getDb());
+
+    const result = await catalog.exact("Kairo Drive Pro 2TB");
+
+    expect(result).toMatchObject({
+      kind: "ambiguous",
+      candidates: [{ id: "MN-SSD-0004", sku: expect.any(String) }, { id: "MN-SSD-0008", sku: expect.any(String) }],
+    });
+  });
+
   it("combina categoría, marca y tope de precio", async () => {
     const catalog = new PostgresCatalogBrowse(getDb());
     const [sample] = await catalog.list({});
