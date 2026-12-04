@@ -2,6 +2,7 @@ name: Integración de milestone
 
 on:
   pull_request:
+    # Este filtro corresponde a la rama de destino. El job comprueba el origen.
     branches:
       - main
 

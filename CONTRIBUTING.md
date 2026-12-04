@@ -19,7 +19,7 @@
 
 ## Cierre de milestone
 
-Al completar todas las issues de un milestone se abre un PR de `develop` a `main`: uno por milestone, cinco en total (M1 a M5). Ese PR requiere la aprobación de otro integrante. Las GitHub Actions corren en ese PR y quedan como evidencia.
+Al completar todas las issues de un milestone se abre un PR de `develop` a `main`: uno por milestone, cinco en total (M1 a M5). Ese PR requiere la aprobación de otro integrante. El workflow se activa para los PR hacia `main`. El job de calidad ejecuta los controles únicamente cuando el origen es `develop` de este repositorio y deja el resultado visible en el PR. Los demás PR hacia `main` muestran el job omitido.
 
 ## Commits
 
@@ -33,5 +33,5 @@ Ejemplo: `feat(catalogo): listar productos con stock`.
 ## Configuración del repositorio (admin)
 
 - Rama por defecto: `develop`.
-- Protección de `main`: requerir PR antes de mergear y bloquear pushes directos.
+- Protección de `main`: requerir PR antes de mergear y bloquear pushes directos. GitHub respondió HTTP 403 al consultar la protección del repositorio privado con el plan actual. Sigue vigente el flujo por PR y la aprobación de otro integrante. [Disponibilidad de ramas protegidas](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
 - Borrado automático de ramas al mergear: Settings → General → "Automatically delete head branches".
