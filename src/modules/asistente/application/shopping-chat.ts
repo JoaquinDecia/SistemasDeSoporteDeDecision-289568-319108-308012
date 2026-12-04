@@ -5,6 +5,8 @@ import type { Checkout } from "@/modules/ventas/application/checkout";
 import type { ChatMessage, ToolChatModel } from "@/shared/application/ai-models";
 import { HISTORY_WINDOW, type ChatEvent, type Conversations, type ProductCard } from "./conversation";
 
+import { traceTools, type ToolTrace } from "./tool-trace";
+
 const searchInput = z.object({
   texto: z.string().trim().min(2).max(160).nullable(),
   precioMaximo: z.number().positive().max(99_999_999).nullable(),
@@ -79,6 +81,7 @@ export async function prepareShoppingChat(
   options?: {
     history: ChatMessage[];
     emit(event: ChatEvent): void;
+    recordTool?(trace: ToolTrace): void;
     signal: AbortSignal;
   },
 ): Promise<ShoppingTurn> {
@@ -124,7 +127,7 @@ export async function prepareShoppingChat(
     stream: Boolean(options),
     signal: options?.signal,
     output: toolOutput,
-    tools: {
+    tools: traceTools({
       buscar_productos: {
         description: "Busca productos activos con stock mediante texto y precio máximo en USD.",
         inputSchema: searchInput,
@@ -183,7 +186,7 @@ export async function prepareShoppingChat(
           return { aceptado: true };
         },
       },
-    },
+    }, options?.recordTool),
   });
 
   options?.signal.throwIfAborted();
@@ -208,10 +211,11 @@ export async function saveShoppingTurn(
   { reply, addition }: ShoppingTurn,
   checkout: Pick<Checkout, "add" | "read">,
   conversations: Pick<Conversations, "append">,
+  traces: ToolTrace[] = [],
 ) {
   const cart = addition
     ? await checkout.add(sessionId, addition.productoId, addition.cantidad)
     : await checkout.read(sessionId);
-  await conversations.append(sessionId, message, reply);
+  await conversations.append(sessionId, message, reply, traces);
   return cart;
 }

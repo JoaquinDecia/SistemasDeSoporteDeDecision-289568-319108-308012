@@ -93,9 +93,10 @@ export async function POST(request: NextRequest) {
         detail: (id) => new PostgresCatalogBrowse(db).detail(id),
       },
       conversations: new PostgresConversations(db),
-      saveTurn: (turn) => db.transaction((tx) => saveShoppingTurn(
-        session.id, message, turn, new PostgresCheckout(tx), new PostgresConversations(tx),
+      saveTurn: (turn, traces) => db.transaction((tx) => saveShoppingTurn(
+        session.id, message, turn, new PostgresCheckout(tx), new PostgresConversations(tx), traces,
       )),
+      saveFailedTools: (traces) => new PostgresConversations(db).recordFailedToolCalls(session.id, traces),
     });
   } catch (error) {
     response = errorResponse(error);
