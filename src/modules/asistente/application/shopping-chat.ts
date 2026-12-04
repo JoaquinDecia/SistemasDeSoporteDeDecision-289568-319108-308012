@@ -45,18 +45,29 @@ const toolOutput = z.object({ faltaTipoDeProducto: z.boolean() });
 
 export type AssistantCatalog = CatalogSearch & Partial<Pick<CatalogBrowse, "detail" | "exact" | "alternatives">>;
 
-function productCard(product: CatalogProduct, detail: CatalogDetail | null, use: string | null): ProductCard {
-  const words = new Set(use?.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+function productCard(
+  product: CatalogProduct,
+  detail: CatalogDetail | null,
+  use: string | null,
+  maxPrice?: number,
+): ProductCard {
+  const requestedUse = use?.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join(" ");
   const uses = detail?.recommendedFor ?? [];
-  const matching = uses.find((value) => value.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu)
-    ?.some((word) => words.has(word)));
+  const matching = requestedUse && uses.find((value) => {
+    const catalogUse = value.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join(" ");
+    return catalogUse && (" " + requestedUse + " ").includes(" " + catalogUse + " ");
+  });
   const { id, name, currentPrice, currency, available } = detail ?? product;
-  return {
-    id, name, currentPrice, currency, available,
-    reason: matching ? "El catálogo lo recomienda para: " + matching
-      : uses[0] ? "Uso recomendado en el catálogo: " + uses[0]
-      : "El catálogo lo encontró para tu búsqueda.",
-  };
+  const availability = available > 0 ? "Disponible" : "Agotado";
+  let reason = maxPrice !== undefined && Number(currentPrice) <= maxPrice
+    ? availability + " y dentro de tu presupuesto."
+    : availability + ".";
+  if (matching) reason += " El catálogo lo recomienda para " + matching + ".";
+  else if (use) reason += " El catálogo no confirma que sea adecuado para " + use + ".";
+  else if (uses[0]) reason += " Uso recomendado en el catálogo: " + uses[0] + ".";
+  else if (detail) reason += " Categoría del catálogo: " + detail.category + ".";
+
+  return { id, name, currentPrice, currency, available, reason };
 }
 
 function comparisonReply(products: CatalogDetail[]): string {
@@ -116,6 +127,10 @@ export async function prepareShoppingChat(
   if (exact === null) {
     return { reply: "No encontré ese producto exacto en el catálogo. Revisá el nombre o el código." };
   }
+  if (exact?.kind === "ambiguous") {
+    const codes = exact.candidates.map(({ sku, id }) => sku === id ? sku : sku + " (" + id + ")");
+    return { reply: "Hay varios productos con ese nombre. ¿Cuál buscás? Indicame su SKU o ID: " + codes.join(", ") + "." };
+  }
   if (exact && (!exact.active || exact.available <= 0)) {
     const substitutes = traceTools({
       buscar_sustitutos: {
@@ -163,15 +178,16 @@ export async function prepareShoppingChat(
         async execute(input) {
           const { texto, precioMaximo, categoria, marca } = searchInput.parse(input);
           options?.emit({ type: "status", message: "Buscando en el catálogo…" });
-          const maxPrice = Math.min(precioMaximo ?? Infinity, need.presupuestoMaximo ?? Infinity);
-          const products = exact ? Number(exact.currentPrice) <= maxPrice ? [exact] : []
-            : await catalog.search({
-              text: texto ?? need.tipoProducto ?? undefined,
-              maxPrice: Number.isFinite(maxPrice) ? maxPrice : undefined,
-              category: categoria ?? undefined, brand: marca ?? undefined,
-            });
+          const priceLimit = Math.min(precioMaximo ?? Infinity, need.presupuestoMaximo ?? Infinity);
+          const maxPrice = Number.isFinite(priceLimit) ? priceLimit : undefined;
+          const products = await catalog.search({
+            ...(exact ? { productId: exact.id } : { text: texto ?? need.tipoProducto ?? undefined }),
+            maxPrice,
+            category: categoria ?? undefined,
+            brand: marca ?? undefined,
+          });
           outcome.products = await Promise.all(products.map(async (product) =>
-            productCard(product, (await catalog.detail?.(product.id)) ?? null, need.uso)));
+            productCard(product, (await catalog.detail?.(product.id)) ?? null, need.uso, need.presupuestoMaximo ?? undefined)));
           options?.emit({ type: "products", products: outcome.products });
           return outcome.products;
         },
@@ -182,12 +198,10 @@ export async function prepareShoppingChat(
         async execute(input: unknown) {
           const { productoId } = detailInput.parse(input);
           const detail = (await catalog.detail?.(productoId)) ?? null;
-          if (detail) {
-            if (!outcome.products?.length && (need.presupuestoMaximo === null ||
-              Number(detail.currentPrice) <= need.presupuestoMaximo)) {
-              outcome.products = [productCard(detail, detail, need.uso)];
-              options?.emit({ type: "products", products: outcome.products });
-            }
+          if (detail && outcome.products === undefined &&
+            (need.presupuestoMaximo === null || Number(detail.currentPrice) <= need.presupuestoMaximo)) {
+            outcome.products = [productCard(detail, detail, need.uso, need.presupuestoMaximo ?? undefined)];
+            options?.emit({ type: "products", products: outcome.products });
           }
           return detail;
         },
