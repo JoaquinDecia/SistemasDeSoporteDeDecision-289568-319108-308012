@@ -16,9 +16,20 @@ const addInput = z.object({
   cantidad: z.number().int().positive(),
 });
 
-const interpretation = z.object({
-  faltaTipoDeProducto: z.boolean(),
+const needSchema = z.object({
+  tipoProducto: z.string().trim().min(1).max(160).nullable(),
+  uso: z.string().trim().min(1).max(240).nullable(),
+  presupuestoMaximo: searchInput.shape.precioMaximo,
+  faltantes: z.array(z.enum(["tipoProducto", "uso", "presupuesto"])).max(3),
 });
+
+const followUp = {
+  tipoProducto: "¿Qué tipo de producto buscás?",
+  uso: "¿Para qué lo vas a usar principalmente?",
+  presupuesto: "¿Cuál es tu presupuesto máximo en USD?",
+} as const;
+
+const toolOutput = z.object({ faltaTipoDeProducto: z.boolean() });
 
 export type ShoppingTurn = { reply: string; addition?: z.infer<typeof addInput> };
 
@@ -36,7 +47,26 @@ export async function prepareShoppingChat(
     products?: CatalogProduct[];
     addition?: z.infer<typeof addInput>;
   } = {};
-  const result = await model.structuredChat({
+  const messages: ChatMessage[] = [...(options?.history.slice(-HISTORY_WINDOW) ?? []), { role: "user", content: message }];
+  const need = await model.structuredChat({
+    system: [
+      "Interpretá la necesidad de compra en MercaNova a partir de la conversación.",
+      "Si menciona una categoría, un modelo concreto, un ID o una referencia clara del historial, identificá el producto.",
+      "Si corresponde a una consulta general sin intención de comprar, no inventes un producto ni datos faltantes.",
+      "Indicá en faltantes solo los datos imprescindibles para responder a una consulta de compra, no los opcionales.",
+      "Un producto claro no requiere presupuesto ni uso por defecto. Si no se indicó presupuesto máximo en USD, devolvé null.",
+    ].join(" "),
+    messages,
+    tools: {},
+    output: needSchema,
+    signal: options?.signal,
+  });
+  options?.signal.throwIfAborted();
+  const missing = need.faltantes[0];
+  if (missing !== undefined) return { reply: followUp[missing] };
+  if (need.tipoProducto === null) return { reply: "Puedo ayudarte a buscar productos en MercaNova. ¿Qué tipo de producto buscás?" };
+
+  await model.structuredChat({
     system: [
       "Sos el asistente de compras de MercaNova.",
       "Si sabés qué producto busca el usuario, usá buscar_productos.",
@@ -48,10 +78,10 @@ export async function prepareShoppingChat(
       "La confirmación de la orden se hace en la interfaz. Nunca confirmes una compra.",
       "Al terminar devolvé únicamente la interpretación estructurada solicitada.",
     ].join(" "),
-    messages: [...(options?.history.slice(-HISTORY_WINDOW) ?? []), { role: "user", content: message }],
+    messages,
     stream: Boolean(options),
     signal: options?.signal,
-    output: interpretation,
+    output: toolOutput,
     tools: {
       buscar_productos: {
         description: "Busca productos activos con stock mediante texto y precio máximo en USD.",
@@ -59,8 +89,10 @@ export async function prepareShoppingChat(
         async execute(input) {
           const { texto, precioMaximo, categoria, marca } = searchInput.parse(input);
           options?.emit({ type: "status", message: "Buscando en el catálogo…" });
+          const maxPrice = Math.min(precioMaximo ?? Infinity, need.presupuestoMaximo ?? Infinity);
           outcome.products = await catalog.search({
-            text: texto ?? undefined, maxPrice: precioMaximo ?? undefined,
+            text: texto ?? need.tipoProducto ?? undefined,
+            maxPrice: Number.isFinite(maxPrice) ? maxPrice : undefined,
             category: categoria ?? undefined, brand: marca ?? undefined,
           });
           options?.emit({ type: "products", products: outcome.products });
@@ -85,15 +117,13 @@ export async function prepareShoppingChat(
 
   options?.signal.throwIfAborted();
 
-  let reply = "Decime qué tipo de producto buscás.";
+  let reply = "No pude buscar ese producto. Probá de nuevo con su nombre.";
   if (outcome.addition) {
     reply = "Agregué el producto al carrito. Podés revisar el importe y confirmar la compra.";
   } else if (outcome.products) {
     reply = outcome.products.length > 0
       ? "Estos son los productos que encontré."
       : "No encontré productos disponibles con esos filtros.";
-  } else if (!result.faltaTipoDeProducto) {
-    reply = "Indicá un producto y, si querés, un presupuesto máximo.";
   }
   return { reply, addition: outcome.addition };
 }
