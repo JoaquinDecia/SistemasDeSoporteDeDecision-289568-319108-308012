@@ -1,18 +1,18 @@
 import { and, eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
-import { runShoppingChat } from "@/modules/asistente/application/shopping-chat";
+import { prepareShoppingChat, saveShoppingTurn } from "@/modules/asistente/application/shopping-chat";
+import { PostgresConversations } from "@/modules/asistente/infrastructure/db/postgres-conversations";
 import { PostgresCatalogSearch } from "@/modules/catalogo/infrastructure/db/catalog-search";
 import { brands, categories, prices, products, subcategories } from "@/modules/catalogo/infrastructure/db/schema";
 import { PostgresCheckout } from "@/modules/ventas/infrastructure/db/postgres-checkout";
 import { inventory, orderItems, orders, warehouses } from "@/modules/ventas/infrastructure/db/schema";
 import { FakeAiModel } from "@/shared/infrastructure/ai/fake-model";
-import { closeDb, getDb, type Database } from "@/shared/infrastructure/db/client";
+import { closeDb, getDb, type DatabaseTransaction } from "@/shared/infrastructure/db/client";
 import { sessions } from "@/shared/infrastructure/db/sessions.schema";
 
-type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 class Rollback extends Error {}
 
-async function scenario(run: (tx: Transaction, sessionId: string) => Promise<void>) {
+async function scenario(run: (tx: DatabaseTransaction, sessionId: string) => Promise<void>) {
   await expect(getDb().transaction(async (tx) => {
     const [session] = await tx.insert(sessions).values({}).returning({ id: sessions.id });
     await tx.insert(brands).values({ id: "BR-M1", name: "Marca M1", countryOfOrigin: "Uruguay", positioning: "value" });
@@ -41,6 +41,7 @@ async function scenario(run: (tx: Transaction, sessionId: string) => Promise<voi
 }
 
 const model = new FakeAiModel(undefined, undefined, async (tools) => {
+  if (!tools.buscar_productos) return { tipoProducto: "Demomercanova", uso: null, presupuestoMaximo: null, faltantes: [] };
   const found = await tools.buscar_productos.execute({ texto: "Demomercanova", precioMaximo: 10 });
   expect(found).toEqual([expect.objectContaining({ id: "M1-DEMO", currentPrice: "9.99", available: 3 })]);
   expect(await tools.agregar_al_carrito.execute({ productoId: "M1-DEMO", cantidad: 2 })).toEqual({ aceptado: true });
@@ -53,18 +54,17 @@ describe("recorrido de compra con el modelo simulado", () => {
   it("agrega un resultado de la tool y crea la orden solo al confirmar el carrito", async () => {
     await scenario(async (tx, sessionId) => {
       const checkout = new PostgresCheckout(tx);
-      const result = await runShoppingChat(
-        "Buscá un Demomercanova y agregá dos",
-        sessionId, model, new PostgresCatalogSearch(tx), checkout,
-      );
-      expect(result.cart.items).toEqual([{ productId: "M1-DEMO", name: "Modelo Demo M1", unitPrice: "9.99", quantity: 2 }]);
+      const message = "Buscá un Demomercanova y agregá dos";
+      const turn = await prepareShoppingChat(message, model, new PostgresCatalogSearch(tx));
+      const cart = await saveShoppingTurn(sessionId, message, turn, checkout, new PostgresConversations(tx));
+      expect(cart.items).toEqual([{ productId: "M1-DEMO", name: "Modelo Demo M1", unitPrice: "9.99", quantity: 2 }]);
       expect(await tx.select().from(orders).where(eq(orders.sessionId, sessionId))).toHaveLength(0);
-      expect(result.cart.token).toEqual(expect.any(String));
+      expect(cart.token).toEqual(expect.any(String));
 
-      const order = await checkout.confirm(sessionId, result.cart.token!);
+      const order = await checkout.confirm(sessionId, cart.token!);
       expect(order).toEqual({ number: expect.stringMatching(/^ORD-\d{6,}$/), total: "19.98", currency: "USD" });
       expect(await checkout.read(sessionId)).toMatchObject({ items: [], token: null });
-      await expect(checkout.confirm(sessionId, result.cart.token!)).rejects.toMatchObject({ code: "CARRITO_VACIO" });
+      await expect(checkout.confirm(sessionId, cart.token!)).rejects.toMatchObject({ code: "CARRITO_VACIO" });
 
       const [saved] = await tx.select({ total: orders.total, subtotal: orderItems.subtotal })
         .from(orders).innerJoin(orderItems, eq(orderItems.orderId, orders.id))

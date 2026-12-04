@@ -61,8 +61,8 @@ jobs:
       - name: Correr tests unitarios
         run: npm test
 
-      - name: Aplicar migraciones
-        run: npm run db:migrate
+      - name: Aplicar migraciones y cargar el catálogo de pruebas
+        run: npm run db:bootstrap
 
       - name: Correr tests de integración
         run: npm run test:int

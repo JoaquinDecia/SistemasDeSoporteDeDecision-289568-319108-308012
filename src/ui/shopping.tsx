@@ -1,11 +1,15 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import type { ProductCard } from "@/modules/asistente/application/conversation";
+import type { ChatMessage } from "@/shared/application/ai-models";
+import { readChatStream } from "./chat-stream";
+import type { CatalogDetail, CatalogOptions } from "@/modules/catalogo/application/browse-catalog";
 import type { CatalogProduct } from "@/modules/catalogo/application/search-products";
 import { EMPTY_CART, type Cart, type ConfirmedOrder } from "@/modules/ventas/application/checkout";
 
-type CatalogResult = { products: CatalogProduct[]; cart: Cart };
-type ChatResult = { products?: CatalogProduct[]; cart: Cart; reply: string };
+type CatalogResult = { products: CatalogProduct[]; cart: Cart; options: CatalogOptions; history: ChatMessage[] };
+
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
@@ -28,18 +32,55 @@ function money(amount: string, currency: string) {
   return `${currency} ${price.format(Number(amount))}`;
 }
 
+const views = {
+  catalog: "Catálogo",
+  cart: "Carrito",
+  checkout: "Checkout",
+  orders: "Órdenes",
+};
+
+function ComparisonTable({ products }: { products: CatalogDetail[] }) {
+  const fields = [...new Set(products.flatMap((product) => product.specs.map(({ name }) => name)))];
+  return <div className="chat-table">
+    <table>
+      <caption>Comparación de productos</caption>
+      <thead><tr><th scope="col">Característica</th>{products.map((product) =>
+        <th scope="col" key={product.id}>{product.name}</th>)}</tr></thead>
+      <tbody>
+        <tr><th scope="row">Precio</th>{products.map((product) =>
+          <td key={product.id}>{money(product.currentPrice, product.currency)}</td>)}</tr>
+        <tr><th scope="row">Stock</th>{products.map((product) =>
+          <td key={product.id}>{product.available > 0 ? product.available : "Agotado"}</td>)}</tr>
+        {fields.map((name) => <tr key={name}><th scope="row">{name}</th>{products.map((product) => {
+          const spec = product.specs.find((entry) => entry.name === name);
+          return <td key={product.id}>{spec?.text ?? (spec?.number != null
+            ? [spec.number, spec.unit].filter((value) => value != null).join(" ") : "No informado")}</td>;
+        })}</tr>)}
+      </tbody>
+    </table>
+  </div>;
+}
+
 export function Shopping() {
+  const [view, setView] = useState<keyof typeof views>("catalog");
+  const [recommendations, setRecommendations] = useState<ProductCard[]>([]);
+  const [comparison, setComparison] = useState<CatalogDetail[]>([]);
+  const [options, setOptions] = useState<CatalogOptions>({ categories: [], brands: [] });
+  const [detail, setDetail] = useState<CatalogDetail>();
   const [products, setProducts] = useState<CatalogProduct[]>([]);
   const [cart, setCart] = useState<Cart>(EMPTY_CART);
   const [order, setOrder] = useState<ConfirmedOrder>();
   const [busy, setBusy] = useState<"search" | "chat" | "confirm" | null>("search");
   const [message, setMessage] = useState("");
-  const [reply, setReply] = useState("");
+  const [history, setHistory] = useState<ChatMessage[]>([]);
+  const [status, setStatus] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
     void request<CatalogResult>("/api/compras", { signal: controller.signal }).then((result) => {
+      setHistory(result.history);
+      setOptions(result.options);
       setProducts(result.products);
       setCart(result.cart);
     }).catch(() => {
@@ -59,13 +100,32 @@ export function Shopping() {
     const params = new URLSearchParams({ text: String(values.get("text") ?? "") });
     const maximum = String(values.get("maxPrice") ?? "");
     if (maximum) params.set("maxPrice", maximum);
+    for (const key of ["category", "brand"]) {
+      const value = values.get(key);
+      if (typeof value === "string" && value) params.set(key, value);
+    }
+    setDetail(undefined);
 
     try {
       const result = await request<CatalogResult>(`/api/compras?${params}`);
+      setOptions(result.options);
       setProducts(result.products);
       setCart(result.cart);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "No se pudo buscar.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function showDetail(id: string) {
+    setError("");
+    setDetail(undefined);
+    setBusy("search");
+    try {
+      setDetail(await request<CatalogDetail>("/api/compras?" + new URLSearchParams({ productId: id })));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "No se pudo cargar el detalle.");
     } finally {
       setBusy(null);
     }
@@ -76,16 +136,31 @@ export function Shopping() {
     if (busy || !message.trim()) return;
     setBusy("chat");
     setError("");
-    setOrder(undefined);
     try {
-      const result = await post<ChatResult>({ action: "chat", message });
-      setReply(result.reply);
-      if (result.products) setProducts(result.products);
-      setCart(result.cart);
-      setMessage("");
+      setRecommendations([]);
+      setComparison([]);
+      const response = await fetch("/api/compras", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "chat", message }),
+      });
+      if (!response.ok || !response.body) throw new Error("No se pudo iniciar el chat.");
+      await readChatStream(response.body, (event) => {
+        if (event.type === "status") setStatus(event.message);
+        if (event.type === "products") setRecommendations(event.products);
+        if (event.type === "comparison") setComparison(event.products);
+        if (event.type === "done") {
+          setHistory((current) => [...current, { role: "user", content: message }, { role: "assistant", content: event.reply }]);
+          setCart(event.cart);
+          setMessage("");
+        }
+      });
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "No se pudo enviar la consulta.");
+      setRecommendations([]);
+      setComparison([]);
     } finally {
+      setStatus("");
       setBusy(null);
     }
   }
@@ -97,8 +172,9 @@ export function Shopping() {
     try {
       const result = await post<{ order: ConfirmedOrder }>({ action: "confirm", cartToken: cart.token });
       setOrder(result.order);
+      setView("orders");
       setCart(EMPTY_CART);
-      setReply("");
+      setStatus("");
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "No se pudo confirmar la compra.");
     } finally {
@@ -112,27 +188,77 @@ export function Shopping() {
         <h1>MercaNova</h1>
         <span>Compra de demostración</span>
       </header>
+      <nav className="store-navigation" aria-label="Secciones de la tienda">
+        {(Object.keys(views) as (keyof typeof views)[]).map((key) => (
+          <button key={key} type="button" aria-current={view === key ? "page" : undefined}
+            onClick={() => setView(key)}>
+            {views[key]}{key === "cart" ? " (" + cart.items.reduce((sum, item) => sum + item.quantity, 0) + ")" : ""}
+          </button>
+        ))}
+      </nav>
       <div className="store-layout">
-        <section className="catalog" aria-labelledby="catalog-title">
+        <section className="catalog" aria-labelledby="catalog-title" hidden={view !== "catalog"}>
           <h2 id="catalog-title">Catálogo</h2>
           <form className="search-form" onSubmit={search}>
             <label>Producto<input name="text" placeholder="Monitor, laptop…" maxLength={160} /></label>
             <label>Máximo en USD<input name="maxPrice" type="number" min="0.01" step="0.01" /></label>
+            <label>Categoría<select name="category"><option value="">Todas</option>
+              {options.categories.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+            </select></label>
+            <label>Marca<select name="brand"><option value="">Todas</option>
+              {options.brands.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+            </select></label>
             <button type="submit" disabled={Boolean(busy)}>{busy === "search" ? "Buscando…" : "Buscar"}</button>
           </form>
           {products.length === 0 && !busy ? <p className="muted">No hay productos para mostrar.</p> : null}
+          {detail ? <section aria-label={"Detalle de " + detail.name}>
+            <h3>{detail.name}</h3>
+            <p>{detail.brand} · {detail.category}</p>
+            <p>{detail.description}</p>
+            <p>{money(detail.currentPrice, detail.currency)} · {detail.available > 0 ? detail.available + " disponibles" : "Agotado"}</p>
+            <dl>{detail.specs.map((spec) => <div key={spec.name}>
+              <dt>{spec.name}</dt><dd>{spec.text ?? [spec.number, spec.unit].filter((value) => value != null).join(" ")}</dd>
+            </div>)}</dl>
+            <button type="button" onClick={() => setDetail(undefined)}>Cerrar detalle</button>
+          </section> : null}
           <ul className="product-list">
             {products.map((product) => (
               <li key={product.id}>
                 <div>
-                  <strong>{product.name}</strong>
-                  <small>{product.available} disponibles</small>
+                  <button type="button" disabled={Boolean(busy)} onClick={() => void showDetail(product.id)}>{product.name}</button>
+                  <small>{product.available > 0 ? product.available + " disponibles" : "Agotado"}</small>
                 </div>
                 <span>{money(product.currentPrice, product.currency)}</span>
               </li>
             ))}
           </ul>
+
         </section>
+        {(view === "cart" || view === "checkout") && (
+          <section className="receipt" aria-labelledby="cart-title">
+            <h2 id="cart-title">{views[view]}</h2>
+            {cart.items.length ? <>
+              <ul className="cart-list">
+                {cart.items.map((item) => <li key={item.productId}>
+                  <span>{item.quantity} × {item.name}</span>
+                  <span>{money(item.unitPrice, cart.currency)} c/u</span>
+                </li>)}
+              </ul>
+              <p className="cart-total"><span>Total</span><strong>{money(cart.total, cart.currency)}</strong></p>
+              {view === "cart" ?
+                <button type="button" onClick={() => setView("checkout")}>Ir al checkout</button> :
+                <button type="button" onClick={confirm} disabled={Boolean(busy)}>
+                  {busy === "confirm" ? "Confirmando." : "Confirmar compra"}
+                </button>}
+            </> : <p className="muted">Tu carrito está vacío.</p>}
+          </section>
+        )}
+        {view === "orders" && <section className="receipt" aria-labelledby="orders-title">
+          <h2 id="orders-title">Órdenes</h2>
+          {order ? <p className="notice" role="status">
+            Orden <strong>{order.number}</strong> confirmada por {money(order.total, order.currency)}.
+          </p> : <p className="muted">Todavía no hay una orden confirmada en esta visita.</p>}
+        </section>}
         <aside className="purchase-panel">
           <section aria-labelledby="assistant-title">
             <h2 id="assistant-title">Asistente de compras</h2>
@@ -150,31 +276,39 @@ export function Shopping() {
                 {busy === "chat" ? "Consultando…" : "Enviar consulta"}
               </button>
             </form>
-            {reply ? <p className="notice" role="status">{reply}</p> : null}
-          </section>
-          <section className="receipt" aria-labelledby="cart-title">
-            <h2 id="cart-title">Carrito</h2>
-            {cart.items.length > 0 ? (
-              <>
-                <ul className="cart-list">
-                  {cart.items.map((item) => (
-                    <li key={item.productId}>
-                      <span>{item.quantity} × {item.name}</span>
-                      <span>{money(item.unitPrice, cart.currency)} c/u</span>
-                    </li>
-                  ))}
-                </ul>
-                <p className="cart-total"><span>Total</span><strong>{money(cart.total, cart.currency)}</strong></p>
-                <button type="button" onClick={confirm} disabled={Boolean(busy)}>
-                  {busy === "confirm" ? "Confirmando…" : "Confirmar compra"}
-                </button>
-              </>
-            ) : <p className="muted">Tu carrito está vacío.</p>}
-            {order ? (
-              <p className="notice" role="status">
-                Orden <strong>{order.number}</strong> confirmada por {money(order.total, order.currency)}.
-              </p>
-            ) : null}
+            {history.length > 0 && <ol aria-label="Conversación" className="chat-history">
+              {history.map((entry, index) => <li key={index}>
+                <strong>{entry.role === "user" ? "Vos" : "Asistente"}: </strong>{entry.content}
+              </li>)}
+            </ol>}
+            {status ? <p className="notice" role="status">{status}</p> : null}
+            {comparison.length >= 2 && <ComparisonTable products={comparison} />}
+            {recommendations.length > 0 && <section className="chat-results" aria-label="Productos recomendados">
+              <ul className="product-list">
+                {recommendations.map((product) => <li key={product.id}>
+                  <div>
+                    <strong>{product.name}</strong>
+                    <small>{product.available > 0 ? product.available + " disponibles" : "Agotado"}</small>
+                    {product.reason && <small>{product.reason}</small>}
+                  </div>
+                  <span>{money(product.currentPrice, product.currency)}</span>
+                </li>)}
+              </ul>
+              {recommendations.length > 1 && <details>
+                <summary>Ver tabla de resultados</summary>
+                <div className="chat-table">
+                  <table>
+                    <caption>Precio y disponibilidad</caption>
+                    <thead><tr><th scope="col">Producto</th><th scope="col">Precio</th><th scope="col">Stock</th></tr></thead>
+                    <tbody>{recommendations.map((product) => <tr key={product.id}>
+                      <th scope="row">{product.name}</th>
+                      <td>{money(product.currentPrice, product.currency)}</td>
+                      <td>{product.available}</td>
+                    </tr>)}</tbody>
+                  </table>
+                </div>
+              </details>}
+            </section>}
           </section>
           {error ? <p className="error" role="alert">{error}</p> : null}
         </aside>

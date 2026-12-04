@@ -1,6 +1,8 @@
 export type ProductFilters = {
   text?: string;
   maxPrice?: number;
+  category?: string;
+  brand?: string;
 };
 
 export type CatalogProduct = {

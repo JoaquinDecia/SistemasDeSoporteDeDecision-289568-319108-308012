@@ -1,58 +1,209 @@
 import { z } from "zod";
+import type { CatalogBrowse, CatalogDetail } from "@/modules/catalogo/application/browse-catalog";
 import type { CatalogProduct, CatalogSearch } from "@/modules/catalogo/application/search-products";
 import type { Checkout } from "@/modules/ventas/application/checkout";
-import type { ToolChatModel } from "@/shared/application/ai-models";
+import type { ChatMessage, ToolChatModel } from "@/shared/application/ai-models";
+import { HISTORY_WINDOW, type ChatEvent, type Conversations, type ProductCard } from "./conversation";
+
+import { traceTools, type ToolTrace } from "./tool-trace";
 
 const searchInput = z.object({
   texto: z.string().trim().min(2).max(160).nullable(),
   precioMaximo: z.number().positive().max(99_999_999).nullable(),
+  categoria: z.string().trim().min(1).max(100).nullable().optional(),
+  marca: z.string().trim().min(1).max(100).nullable().optional(),
+});
+
+const productId = z.string().trim().min(1).max(100);
+const detailInput = z.object({ productoId: productId });
+const compareInput = z.object({
+  productoIds: z.array(productId).min(2).max(4)
+    .refine((ids) => new Set(ids).size === ids.length, "Elegí productos distintos."),
 });
 
 const addInput = z.object({
-  productoId: z.string().trim().min(1).max(100),
+  productoId: productId,
   cantidad: z.number().int().positive(),
 });
 
-const interpretation = z.object({
-  faltaTipoDeProducto: z.boolean(),
+const needSchema = z.object({
+  tipoProducto: z.string().trim().min(1).max(160).nullable(),
+  uso: z.string().trim().min(1).max(240).nullable(),
+  presupuestoMaximo: searchInput.shape.precioMaximo,
+  faltantes: z.array(z.enum(["tipoProducto", "uso", "presupuesto"])).max(3),
+  referenciaExacta: z.string().trim().min(1).max(160).nullable().optional(),
+  fueraDeAlcance: z.boolean().optional(),
 });
 
-export async function runShoppingChat(
+const followUp = {
+  tipoProducto: "¿Qué tipo de producto buscás?",
+  uso: "¿Para qué lo vas a usar principalmente?",
+  presupuesto: "¿Cuál es tu presupuesto máximo en USD?",
+} as const;
+
+const toolOutput = z.object({ faltaTipoDeProducto: z.boolean() });
+
+export type AssistantCatalog = CatalogSearch & Partial<Pick<CatalogBrowse, "detail" | "exact" | "alternatives">>;
+
+function productCard(product: CatalogProduct, detail: CatalogDetail | null, use: string | null): ProductCard {
+  const words = new Set(use?.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+  const uses = detail?.recommendedFor ?? [];
+  const matching = uses.find((value) => value.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu)
+    ?.some((word) => words.has(word)));
+  const { id, name, currentPrice, currency, available } = detail ?? product;
+  return {
+    id, name, currentPrice, currency, available,
+    reason: matching ? "El catálogo lo recomienda para: " + matching
+      : uses[0] ? "Uso recomendado en el catálogo: " + uses[0]
+      : "El catálogo lo encontró para tu búsqueda.",
+  };
+}
+
+function comparisonReply(products: CatalogDetail[]): string {
+  if (products.length < 2) return "No pude encontrar todos los productos. Indicame los IDs que querés comparar.";
+  const available = products.filter((product) => product.available > 0);
+  if (!available.length) return "Ninguna de las opciones comparadas tiene stock.";
+  if (available.length === 1) return available[0].name + " es la única opción disponible de la comparación.";
+  if (available.some((product) => product.currency !== available[0].currency)) {
+    return "Las opciones disponibles tienen precios en monedas distintas. Compará las especificaciones de la tabla.";
+  }
+  const minimum = Math.min(...available.map((product) => Number(product.currentPrice)));
+  const cheapest = available.filter((product) => Number(product.currentPrice) === minimum);
+  return cheapest.length === 1
+    ? cheapest[0].name + " es la opción disponible más económica. Mirá la tabla si priorizás otra característica."
+    : "Hay un empate en el menor precio entre las opciones disponibles. Mirá la tabla para elegir por especificaciones.";
+}
+
+export type ShoppingTurn = { reply: string; addition?: z.infer<typeof addInput> };
+
+export async function prepareShoppingChat(
   message: string,
-  sessionId: string,
   model: ToolChatModel,
-  catalog: CatalogSearch,
-  checkout: Checkout,
-) {
+  catalog: AssistantCatalog,
+  options?: {
+    history: ChatMessage[];
+    emit(event: ChatEvent): void;
+    recordTool?(trace: ToolTrace): void;
+    signal: AbortSignal;
+  },
+): Promise<ShoppingTurn> {
   const outcome: {
-    products?: CatalogProduct[];
+    products?: ProductCard[];
+    comparison?: CatalogDetail[];
+    incompleteComparison?: boolean;
     addition?: z.infer<typeof addInput>;
   } = {};
-  const result = await model.structuredChat({
+  const messages: ChatMessage[] = [...(options?.history.slice(-HISTORY_WINDOW) ?? []), { role: "user", content: message }];
+  const need = await model.structuredChat({
+    system: [
+      "Interpretá la necesidad de compra en MercaNova a partir de la conversación.",
+      "Si menciona una categoría, un modelo concreto, un ID o una referencia clara del historial, identificá el producto.",
+      "FueraDeAlcance es true si la consulta no trata sobre la tienda, sus productos o una compra; no inventes datos faltantes en ese caso.",
+      "ReferenciaExacta es un SKU, ID o nombre completo escrito por el usuario de un único modelo que busca explícitamente; no traduzcas ni inventes el nombre. Para una categoría general o comparación entre varios, devolvé null.",
+      "Indicá en faltantes solo los datos imprescindibles para responder a una consulta de compra, no los opcionales.",
+      "Un producto claro no requiere presupuesto ni uso por defecto. Si no se indicó presupuesto máximo en USD, devolvé null.",
+    ].join(" "),
+    messages,
+    tools: {},
+    output: needSchema,
+    signal: options?.signal,
+  });
+  options?.signal.throwIfAborted();
+  if (need.fueraDeAlcance) {
+    return { reply: "Solo puedo ayudarte con productos, disponibilidad y compras en MercaNova." };
+  }
+  const exact = need.referenciaExacta && catalog.exact ? await catalog.exact(need.referenciaExacta) : undefined;
+  if (exact === null) {
+    return { reply: "No encontré ese producto exacto en el catálogo. Revisá el nombre o el código." };
+  }
+  if (exact && (!exact.active || exact.available <= 0)) {
+    const substitutes = traceTools({
+      buscar_sustitutos: {
+        description: "Busca alternativas relacionadas activas y con stock.",
+        inputSchema: detailInput,
+        execute: async (input) => (await catalog.alternatives?.(
+          detailInput.parse(input).productoId, need.presupuestoMaximo ?? undefined)) ?? [],
+      },
+    }, options?.recordTool);
+    const result = await substitutes.buscar_sustitutos.execute({ productoId: exact.id }) as CatalogProduct[];
+    options?.signal.throwIfAborted();
+    if (result.length) options?.emit({ type: "products", products: result.map((product) => ({
+      ...product, reason: "Alternativa relacionada en el catálogo.",
+    })) });
+    const status = exact.active ? exact.name + " está agotado." : "Ese producto no está disponible en la tienda.";
+    return { reply: status + (result.length
+      ? " Te muestro alternativas del catálogo con stock."
+      : " No encontré sustitutos relacionados disponibles con esos filtros.") };
+  }
+  const missing = need.faltantes[0];
+  if (missing !== undefined) return { reply: followUp[missing] };
+  if (need.tipoProducto === null && !exact) return { reply: "Puedo ayudarte a buscar productos en MercaNova. ¿Qué tipo de producto buscás?" };
+
+  await model.structuredChat({
     system: [
       "Sos el asistente de compras de MercaNova.",
-      "Si sabés qué producto busca el usuario, usá buscar_productos.",
+      "Usá buscar_productos para recomendar; si pide datos de un producto identificado, usá ver_detalle_producto con el ID del catálogo.",
+      "Si pide comparar, usá comparar_productos con 2 a 4 IDs del usuario, historial o catálogo. No inventes IDs.",
       "Usá términos cortos del catálogo, que está en inglés. Por ejemplo monitor, laptop o headphones.",
       "Respetá el precio máximo indicado en USD. Si no lo indica, usá null.",
+      "Si el usuario exige una categoría o marca, pasá sus nombres del catálogo; si no, omitilos.",
       "Solo si el usuario pide agregar al carrito, llamá agregar_al_carrito una vez con un ID devuelto por la búsqueda.",
       "Si pide un producto sin elegir uno de los resultados, podés tomar el más económico. Usá cantidad 1 si no la indica.",
       "La confirmación de la orden se hace en la interfaz. Nunca confirmes una compra.",
       "Al terminar devolvé únicamente la interpretación estructurada solicitada.",
     ].join(" "),
-    messages: [{ role: "user", content: message }],
-    output: interpretation,
-    tools: {
+    messages,
+    stream: Boolean(options),
+    signal: options?.signal,
+    output: toolOutput,
+    tools: traceTools({
       buscar_productos: {
         description: "Busca productos activos con stock mediante texto y precio máximo en USD.",
         inputSchema: searchInput,
         async execute(input) {
-          const { texto, precioMaximo } = searchInput.parse(input);
-          outcome.products = await catalog.search({
-            text: texto ?? undefined, maxPrice: precioMaximo ?? undefined,
-          });
+          const { texto, precioMaximo, categoria, marca } = searchInput.parse(input);
+          options?.emit({ type: "status", message: "Buscando en el catálogo…" });
+          const maxPrice = Math.min(precioMaximo ?? Infinity, need.presupuestoMaximo ?? Infinity);
+          const products = exact ? Number(exact.currentPrice) <= maxPrice ? [exact] : []
+            : await catalog.search({
+              text: texto ?? need.tipoProducto ?? undefined,
+              maxPrice: Number.isFinite(maxPrice) ? maxPrice : undefined,
+              category: categoria ?? undefined, brand: marca ?? undefined,
+            });
+          outcome.products = await Promise.all(products.map(async (product) =>
+            productCard(product, (await catalog.detail?.(product.id)) ?? null, need.uso)));
+          options?.emit({ type: "products", products: outcome.products });
           return outcome.products;
         },
       },
+      ...(catalog.detail ? { ver_detalle_producto: {
+        description: "Consulta especificaciones, precio y disponibilidad actual por ID de un producto activo.",
+        inputSchema: detailInput,
+        async execute(input: unknown) {
+          const { productoId } = detailInput.parse(input);
+          const detail = (await catalog.detail?.(productoId)) ?? null;
+          if (detail) {
+            if (!outcome.products?.length && (need.presupuestoMaximo === null ||
+              Number(detail.currentPrice) <= need.presupuestoMaximo)) {
+              outcome.products = [productCard(detail, detail, need.uso)];
+              options?.emit({ type: "products", products: outcome.products });
+            }
+          }
+          return detail;
+        },
+      }, comparar_productos: {
+        description: "Compara 2 a 4 IDs de productos activos con especificaciones, precio y stock actuales.",
+        inputSchema: compareInput,
+        async execute(input: unknown) {
+          const { productoIds } = compareInput.parse(input);
+          const products = await Promise.all(productoIds.map((id) => catalog.detail?.(id)));
+          const details = products.filter((product): product is CatalogDetail => product != null);
+          outcome.incompleteComparison = details.length !== products.length;
+          outcome.comparison = details;
+          if (details.length >= 2) options?.emit({ type: "comparison", products: details });
+          return details;
+        },
+      } } : {}),
       agregar_al_carrito: {
         description: "Solicita agregar al carrito un producto encontrado si el usuario lo pidió.",
         inputSchema: addInput,
@@ -66,22 +217,36 @@ export async function runShoppingChat(
           return { aceptado: true };
         },
       },
-    },
+    }, options?.recordTool),
   });
 
-  const cart = outcome.addition
-    ? await checkout.add(sessionId, outcome.addition.productoId, outcome.addition.cantidad)
-    : await checkout.read(sessionId);
+  options?.signal.throwIfAborted();
 
-  let reply = "Decime qué tipo de producto buscás.";
+  let reply = "No pude buscar ese producto. Probá de nuevo con su nombre.";
   if (outcome.addition) {
     reply = "Agregué el producto al carrito. Podés revisar el importe y confirmar la compra.";
+  } else if (outcome.comparison) {
+    reply = comparisonReply(outcome.comparison);
+    if (outcome.incompleteComparison && outcome.comparison.length >= 2) reply += " No encontré todos los productos solicitados.";
   } else if (outcome.products) {
     reply = outcome.products.length > 0
-      ? "Estos son los productos que encontré."
+      ? "Estos son los productos que encontré: " + outcome.products.map(({ name, id }) => name + " (" + id + ")").join(", ") + "."
       : "No encontré productos disponibles con esos filtros.";
-  } else if (!result.faltaTipoDeProducto) {
-    reply = "Indicá un producto y, si querés, un presupuesto máximo.";
   }
-  return { reply, products: outcome.products, cart };
+  return { reply, addition: outcome.addition };
+}
+
+export async function saveShoppingTurn(
+  sessionId: string,
+  message: string,
+  { reply, addition }: ShoppingTurn,
+  checkout: Pick<Checkout, "add" | "read">,
+  conversations: Pick<Conversations, "append">,
+  traces: ToolTrace[] = [],
+) {
+  const cart = addition
+    ? await checkout.add(sessionId, addition.productoId, addition.cantidad)
+    : await checkout.read(sessionId);
+  await conversations.append(sessionId, message, reply, traces);
+  return cart;
 }

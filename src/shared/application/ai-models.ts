@@ -23,6 +23,8 @@ export type StructuredChat<T> = {
   messages: ChatMessage[];
   tools: Record<string, ChatTool>;
   output: ZodType<T>;
+  signal?: AbortSignal;
+  stream?: boolean;
 };
 
 export interface ToolChatModel extends ChatModel {

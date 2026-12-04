@@ -4,17 +4,16 @@ import { prices, products } from "@/modules/catalogo/infrastructure/db/schema";
 import { EMPTY_CART, type Cart, type Checkout } from "@/modules/ventas/application/checkout";
 import { calculateTotals, planStockDeduction, requireAvailability, requireQuantity } from "@/modules/ventas/domain/checkout";
 import { DomainError } from "@/shared/domain/domain-error";
-import type { Database } from "@/shared/infrastructure/db/client";
+import type { Database, DatabaseTransaction } from "@/shared/infrastructure/db/client";
 import { cartItems, carts, inventory, orderItems, orders, productAvailability, warehouses } from "./schema";
 
-type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type SaleLine = {
   productId: string; sku: string; name: string; unitPrice: string;
   quantity: number; currency: string; active: boolean;
 };
 
 export class PostgresCheckout implements Checkout {
-  constructor(private readonly db: Database | Transaction) {}
+  constructor(private readonly db: Database | DatabaseTransaction) {}
 
   async read(sessionId: string): Promise<Cart> {
     const [cart] = await this.db.select({ id: carts.id }).from(carts).where(eq(carts.sessionId, sessionId));
@@ -96,12 +95,12 @@ export class PostgresCheckout implements Checkout {
   }
 }
 
-async function lockCart(tx: Transaction, sessionId: string) {
+async function lockCart(tx: DatabaseTransaction, sessionId: string) {
   const [cart] = await tx.select({ id: carts.id }).from(carts).where(eq(carts.sessionId, sessionId)).for("update");
   return cart?.id;
 }
 
-function readLines(db: Database | Transaction, cartId: string) {
+function readLines(db: Database | DatabaseTransaction, cartId: string) {
   return db.select({
     productId: products.id, sku: products.sku, name: products.name,
     unitPrice: prices.currentPrice, quantity: cartItems.quantity, currency: prices.currency, active: products.active,
