@@ -17,4 +17,6 @@ export interface CatalogBrowse {
   list(filters: BrowseFilters): Promise<CatalogProduct[]>;
   options(): Promise<CatalogOptions>;
   detail(id: string): Promise<CatalogDetail | null>;
+  exact(reference: string): Promise<(CatalogProduct & { active: boolean }) | null>;
+  alternatives(id: string, maxPrice?: number): Promise<CatalogProduct[]>;
 }

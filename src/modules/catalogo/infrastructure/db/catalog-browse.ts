@@ -1,9 +1,9 @@
-import { and, asc, eq, lte } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lte, or, sql } from "drizzle-orm";
 import type { BrowseFilters, CatalogBrowse } from "@/modules/catalogo/application/browse-catalog";
 import { productAvailability } from "@/modules/ventas/infrastructure/db/schema";
 import type { Database } from "@/shared/infrastructure/db/client";
 import { catalogText } from "./catalog-text";
-import { brands, categories, prices, productSpecs, products } from "./schema";
+import { brands, categories, prices, productRelations, productSpecs, products } from "./schema";
 
 const selection = {
   id: products.id, name: products.name, currentPrice: prices.currentPrice,
@@ -33,6 +33,33 @@ export class PostgresCatalogBrowse implements CatalogBrowse {
       this.db.select({ id: brands.id, name: brands.name }).from(brands).orderBy(asc(brands.name)),
     ]);
     return { categories: categoryOptions, brands: brandOptions };
+  }
+
+  async exact(reference: string) {
+    const term = reference.trim().toLowerCase();
+    if (!term) return null;
+    const idOrSku = or(sql`lower(${products.id}) = ${term}`, sql`lower(${products.sku}) = ${term}`);
+    const rows = await this.db.select({ ...selection, active: products.active, sku: products.sku }).from(products)
+      .innerJoin(prices, eq(prices.productId, products.id))
+      .innerJoin(productAvailability, eq(productAvailability.productId, products.id))
+      .where(or(idOrSku, sql`lower(${products.name}) = ${term}`))
+      .orderBy(sql`case when ${idOrSku} then 0 else 1 end`, asc(products.id)).limit(2);
+    const match = rows.find(({ id, sku }) => id.toLowerCase() === term || sku.toLowerCase() === term)
+      ?? (rows.length === 1 ? rows[0] : undefined);
+    if (!match) return null;
+    const { id, name, currentPrice, currency, available, active } = match;
+    return { id, name, currentPrice, currency, available, active };
+  }
+
+  alternatives(id: string, maxPrice?: number) {
+    return this.db.select(selection).from(productRelations)
+      .innerJoin(products, eq(products.id, productRelations.relatedProductId))
+      .innerJoin(prices, eq(prices.productId, products.id))
+      .innerJoin(productAvailability, eq(productAvailability.productId, products.id))
+      .where(and(eq(productRelations.productId, id), eq(productRelations.relationType, "alternative_to"),
+        eq(products.active, true), gt(productAvailability.availableQty, 0),
+        maxPrice === undefined ? undefined : lte(prices.currentPrice, String(maxPrice))))
+      .orderBy(desc(productRelations.strength), asc(products.id)).limit(4);
   }
 
   async detail(id: string) {

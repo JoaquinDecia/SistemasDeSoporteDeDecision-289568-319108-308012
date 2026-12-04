@@ -31,6 +31,8 @@ const needSchema = z.object({
   uso: z.string().trim().min(1).max(240).nullable(),
   presupuestoMaximo: searchInput.shape.precioMaximo,
   faltantes: z.array(z.enum(["tipoProducto", "uso", "presupuesto"])).max(3),
+  referenciaExacta: z.string().trim().min(1).max(160).nullable().optional(),
+  fueraDeAlcance: z.boolean().optional(),
 });
 
 const followUp = {
@@ -41,7 +43,7 @@ const followUp = {
 
 const toolOutput = z.object({ faltaTipoDeProducto: z.boolean() });
 
-export type AssistantCatalog = CatalogSearch & Partial<Pick<CatalogBrowse, "detail">>;
+export type AssistantCatalog = CatalogSearch & Partial<Pick<CatalogBrowse, "detail" | "exact" | "alternatives">>;
 
 function productCard(product: CatalogProduct, detail: CatalogDetail | null, use: string | null): ProductCard {
   const words = new Set(use?.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []);
@@ -96,7 +98,8 @@ export async function prepareShoppingChat(
     system: [
       "Interpretá la necesidad de compra en MercaNova a partir de la conversación.",
       "Si menciona una categoría, un modelo concreto, un ID o una referencia clara del historial, identificá el producto.",
-      "Si corresponde a una consulta general sin intención de comprar, no inventes un producto ni datos faltantes.",
+      "FueraDeAlcance es true si la consulta no trata sobre la tienda, sus productos o una compra; no inventes datos faltantes en ese caso.",
+      "ReferenciaExacta es un SKU, ID o nombre completo escrito por el usuario de un único modelo que busca explícitamente; no traduzcas ni inventes el nombre. Para una categoría general o comparación entre varios, devolvé null.",
       "Indicá en faltantes solo los datos imprescindibles para responder a una consulta de compra, no los opcionales.",
       "Un producto claro no requiere presupuesto ni uso por defecto. Si no se indicó presupuesto máximo en USD, devolvé null.",
     ].join(" "),
@@ -106,9 +109,35 @@ export async function prepareShoppingChat(
     signal: options?.signal,
   });
   options?.signal.throwIfAborted();
+  if (need.fueraDeAlcance) {
+    return { reply: "Solo puedo ayudarte con productos, disponibilidad y compras en MercaNova." };
+  }
+  const exact = need.referenciaExacta && catalog.exact ? await catalog.exact(need.referenciaExacta) : undefined;
+  if (exact === null) {
+    return { reply: "No encontré ese producto exacto en el catálogo. Revisá el nombre o el código." };
+  }
+  if (exact && (!exact.active || exact.available <= 0)) {
+    const substitutes = traceTools({
+      buscar_sustitutos: {
+        description: "Busca alternativas relacionadas activas y con stock.",
+        inputSchema: detailInput,
+        execute: async (input) => (await catalog.alternatives?.(
+          detailInput.parse(input).productoId, need.presupuestoMaximo ?? undefined)) ?? [],
+      },
+    }, options?.recordTool);
+    const result = await substitutes.buscar_sustitutos.execute({ productoId: exact.id }) as CatalogProduct[];
+    options?.signal.throwIfAborted();
+    if (result.length) options?.emit({ type: "products", products: result.map((product) => ({
+      ...product, reason: "Alternativa relacionada en el catálogo.",
+    })) });
+    const status = exact.active ? exact.name + " está agotado." : "Ese producto no está disponible en la tienda.";
+    return { reply: status + (result.length
+      ? " Te muestro alternativas del catálogo con stock."
+      : " No encontré sustitutos relacionados disponibles con esos filtros.") };
+  }
   const missing = need.faltantes[0];
   if (missing !== undefined) return { reply: followUp[missing] };
-  if (need.tipoProducto === null) return { reply: "Puedo ayudarte a buscar productos en MercaNova. ¿Qué tipo de producto buscás?" };
+  if (need.tipoProducto === null && !exact) return { reply: "Puedo ayudarte a buscar productos en MercaNova. ¿Qué tipo de producto buscás?" };
 
   await model.structuredChat({
     system: [
@@ -135,11 +164,12 @@ export async function prepareShoppingChat(
           const { texto, precioMaximo, categoria, marca } = searchInput.parse(input);
           options?.emit({ type: "status", message: "Buscando en el catálogo…" });
           const maxPrice = Math.min(precioMaximo ?? Infinity, need.presupuestoMaximo ?? Infinity);
-          const products = await catalog.search({
-            text: texto ?? need.tipoProducto ?? undefined,
-            maxPrice: Number.isFinite(maxPrice) ? maxPrice : undefined,
-            category: categoria ?? undefined, brand: marca ?? undefined,
-          });
+          const products = exact ? Number(exact.currentPrice) <= maxPrice ? [exact] : []
+            : await catalog.search({
+              text: texto ?? need.tipoProducto ?? undefined,
+              maxPrice: Number.isFinite(maxPrice) ? maxPrice : undefined,
+              category: categoria ?? undefined, brand: marca ?? undefined,
+            });
           outcome.products = await Promise.all(products.map(async (product) =>
             productCard(product, (await catalog.detail?.(product.id)) ?? null, need.uso)));
           options?.emit({ type: "products", products: outcome.products });
@@ -153,7 +183,8 @@ export async function prepareShoppingChat(
           const { productoId } = detailInput.parse(input);
           const detail = (await catalog.detail?.(productoId)) ?? null;
           if (detail) {
-            if (!outcome.products?.length) {
+            if (!outcome.products?.length && (need.presupuestoMaximo === null ||
+              Number(detail.currentPrice) <= need.presupuestoMaximo)) {
               outcome.products = [productCard(detail, detail, need.uso)];
               options?.emit({ type: "products", products: outcome.products });
             }

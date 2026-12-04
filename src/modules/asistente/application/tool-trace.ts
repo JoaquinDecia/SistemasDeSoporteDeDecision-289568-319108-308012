@@ -21,6 +21,7 @@ function safeArguments(tool: string, input: unknown): ToolTrace["arguments"] {
   const allowed = {
     buscar_productos: ["texto", "precioMaximo", "categoria", "marca"],
     ver_detalle_producto: ["productoId"],
+    buscar_sustitutos: ["productoId"],
     comparar_productos: ["productoIds"],
     agregar_al_carrito: ["productoId", "cantidad"],
   } as Record<string, string[]>;
