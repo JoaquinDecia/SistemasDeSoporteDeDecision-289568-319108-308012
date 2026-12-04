@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { saveShoppingTurn } from "@/modules/asistente/application/shopping-chat";
 import { PostgresCatalogBrowse } from "@/modules/catalogo/infrastructure/db/catalog-browse";
 import { PostgresConversations } from "@/modules/asistente/infrastructure/db/postgres-conversations";
 import { chatResponse } from "./chat-response";
@@ -74,20 +75,24 @@ export async function POST(request: NextRequest) {
   let response: NextResponse;
   try {
     const db = getDb();
-    const checkout = new PostgresCheckout(db);
-    let sessionId = readSession(request);
+    const sessionId = readSession(request);
     if (parsed.data.action === "confirm") {
       if (!sessionId) throw new DomainError("CARRITO_VACIO", "El carrito está vacío.");
-      const order = await checkout.confirm(sessionId, parsed.data.cartToken);
+      const order = await new PostgresCheckout(db).confirm(sessionId, parsed.data.cartToken);
       return NextResponse.json({ order });
     }
 
     const session = await resolveSession(db, sessionId);
     if (session.created) newSessionId = session.id;
-    sessionId = session.id;
     const model = new GeminiModel();
-    response = chatResponse({ message: parsed.data.message, sessionId, signal: request.signal }, {
-      model, catalog: new PostgresCatalogSearch(db, model, "hybrid"), checkout, conversations: new PostgresConversations(db),
+    const { message } = parsed.data;
+    response = chatResponse({ message, sessionId: session.id, signal: request.signal }, {
+      model,
+      catalog: new PostgresCatalogSearch(db, model, "hybrid"),
+      conversations: new PostgresConversations(db),
+      saveTurn: (turn) => db.transaction((tx) => saveShoppingTurn(
+        session.id, message, turn, new PostgresCheckout(tx), new PostgresConversations(tx),
+      )),
     });
   } catch (error) {
     response = errorResponse(error);
