@@ -3,11 +3,31 @@ import { afterAll, describe, expect, it } from "vitest";
 import { inventory } from "@/modules/ventas/infrastructure/db/schema";
 import { closeDb, getDb } from "@/shared/infrastructure/db/client";
 import { PostgresCatalogBrowse } from "./catalog-browse";
-import { products } from "./schema";
+import { productRelations, products } from "./schema";
 
 afterAll(closeDb);
 
 describe("catálogo de la tienda", () => {
+  it("busca referencias exactas y lee sustitutos dirigidos ordenados por fuerza", async () => {
+    const db = getDb();
+    const catalog = new PostgresCatalogBrowse(db);
+    const [sample] = await db.select({ id: products.id, sku: products.sku }).from(products)
+      .where(eq(products.active, true)).orderBy(products.id).limit(1);
+    expect(await catalog.exact(sample.sku.toLowerCase())).toMatchObject({ id: sample.id });
+    expect(await catalog.exact("MN-NO-EXISTE")).toBeNull();
+
+    const choices = await catalog.alternatives(sample.id);
+    const relationRows = await db.select().from(productRelations).where(and(
+      eq(productRelations.productId, sample.id), eq(productRelations.relationType, "alternative_to"),
+    ));
+    expect(relationRows.length).toBeGreaterThan(0);
+    for (const choice of choices) {
+      expect(choice.available).toBeGreaterThan(0);
+      expect(relationRows.some((edge) => edge.relatedProductId === choice.id)).toBe(true);
+    }
+    expect(await catalog.alternatives(sample.id, 0.01)).toEqual([]);
+  });
+
   it("combina categoría, marca y tope de precio", async () => {
     const catalog = new PostgresCatalogBrowse(getDb());
     const [sample] = await catalog.list({});
