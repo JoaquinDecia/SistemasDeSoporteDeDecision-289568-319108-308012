@@ -1,8 +1,9 @@
 import { z } from "zod";
+import type { CatalogBrowse, CatalogDetail } from "@/modules/catalogo/application/browse-catalog";
 import type { CatalogProduct, CatalogSearch } from "@/modules/catalogo/application/search-products";
 import type { Checkout } from "@/modules/ventas/application/checkout";
 import type { ChatMessage, ToolChatModel } from "@/shared/application/ai-models";
-import { HISTORY_WINDOW, type ChatEvent, type Conversations } from "./conversation";
+import { HISTORY_WINDOW, type ChatEvent, type Conversations, type ProductCard } from "./conversation";
 
 const searchInput = z.object({
   texto: z.string().trim().min(2).max(160).nullable(),
@@ -11,8 +12,11 @@ const searchInput = z.object({
   marca: z.string().trim().min(1).max(100).nullable().optional(),
 });
 
+const productId = z.string().trim().min(1).max(100);
+const detailInput = z.object({ productoId: productId });
+
 const addInput = z.object({
-  productoId: z.string().trim().min(1).max(100),
+  productoId: productId,
   cantidad: z.number().int().positive(),
 });
 
@@ -31,12 +35,28 @@ const followUp = {
 
 const toolOutput = z.object({ faltaTipoDeProducto: z.boolean() });
 
+export type AssistantCatalog = CatalogSearch & Partial<Pick<CatalogBrowse, "detail">>;
+
+function productCard(product: CatalogProduct, detail: CatalogDetail | null, use: string | null): ProductCard {
+  const words = new Set(use?.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+  const uses = detail?.recommendedFor ?? [];
+  const matching = uses.find((value) => value.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu)
+    ?.some((word) => words.has(word)));
+  const { id, name, currentPrice, currency, available } = detail ?? product;
+  return {
+    id, name, currentPrice, currency, available,
+    reason: matching ? "El catálogo lo recomienda para: " + matching
+      : uses[0] ? "Uso recomendado en el catálogo: " + uses[0]
+      : "El catálogo lo encontró para tu búsqueda.",
+  };
+}
+
 export type ShoppingTurn = { reply: string; addition?: z.infer<typeof addInput> };
 
 export async function prepareShoppingChat(
   message: string,
   model: ToolChatModel,
-  catalog: CatalogSearch,
+  catalog: AssistantCatalog,
   options?: {
     history: ChatMessage[];
     emit(event: ChatEvent): void;
@@ -44,7 +64,7 @@ export async function prepareShoppingChat(
   },
 ): Promise<ShoppingTurn> {
   const outcome: {
-    products?: CatalogProduct[];
+    products?: ProductCard[];
     addition?: z.infer<typeof addInput>;
   } = {};
   const messages: ChatMessage[] = [...(options?.history.slice(-HISTORY_WINDOW) ?? []), { role: "user", content: message }];
@@ -69,7 +89,7 @@ export async function prepareShoppingChat(
   await model.structuredChat({
     system: [
       "Sos el asistente de compras de MercaNova.",
-      "Si sabés qué producto busca el usuario, usá buscar_productos.",
+      "Usá buscar_productos para recomendar; si pide datos de un producto identificado, usá ver_detalle_producto con el ID del catálogo.",
       "Usá términos cortos del catálogo, que está en inglés. Por ejemplo monitor, laptop o headphones.",
       "Respetá el precio máximo indicado en USD. Si no lo indica, usá null.",
       "Si el usuario exige una categoría o marca, pasá sus nombres del catálogo; si no, omitilos.",
@@ -90,15 +110,32 @@ export async function prepareShoppingChat(
           const { texto, precioMaximo, categoria, marca } = searchInput.parse(input);
           options?.emit({ type: "status", message: "Buscando en el catálogo…" });
           const maxPrice = Math.min(precioMaximo ?? Infinity, need.presupuestoMaximo ?? Infinity);
-          outcome.products = await catalog.search({
+          const products = await catalog.search({
             text: texto ?? need.tipoProducto ?? undefined,
             maxPrice: Number.isFinite(maxPrice) ? maxPrice : undefined,
             category: categoria ?? undefined, brand: marca ?? undefined,
           });
+          outcome.products = await Promise.all(products.map(async (product) =>
+            productCard(product, (await catalog.detail?.(product.id)) ?? null, need.uso)));
           options?.emit({ type: "products", products: outcome.products });
           return outcome.products;
         },
       },
+      ...(catalog.detail ? { ver_detalle_producto: {
+        description: "Consulta especificaciones, precio y disponibilidad actual por ID de un producto activo.",
+        inputSchema: detailInput,
+        async execute(input: unknown) {
+          const { productoId } = detailInput.parse(input);
+          const detail = (await catalog.detail?.(productoId)) ?? null;
+          if (detail) {
+            if (!outcome.products?.length) {
+              outcome.products = [productCard(detail, detail, need.uso)];
+              options?.emit({ type: "products", products: outcome.products });
+            }
+          }
+          return detail;
+        },
+      } } : {}),
       agregar_al_carrito: {
         description: "Solicita agregar al carrito un producto encontrado si el usuario lo pidió.",
         inputSchema: addInput,

@@ -9,6 +9,7 @@ export type CatalogDetail = CatalogProduct & {
   brand: string;
   category: string;
   description: string;
+  recommendedFor: string[];
   specs: { name: string; text: string | null; number: number | null; unit: string | null }[];
 };
 

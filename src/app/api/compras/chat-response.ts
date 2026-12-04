@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { HISTORY_WINDOW, type ChatEvent, type Conversations } from "@/modules/asistente/application/conversation";
-import { prepareShoppingChat, type ShoppingTurn } from "@/modules/asistente/application/shopping-chat";
-import type { CatalogSearch } from "@/modules/catalogo/application/search-products";
+import { prepareShoppingChat, type AssistantCatalog, type ShoppingTurn } from "@/modules/asistente/application/shopping-chat";
 import type { Cart } from "@/modules/ventas/application/checkout";
 import { AiError, type ToolChatModel } from "@/shared/application/ai-models";
 import { DomainError } from "@/shared/domain/domain-error";
@@ -10,7 +9,7 @@ export function chatResponse(
   input: { message: string; sessionId: string; signal: AbortSignal },
   services: {
     model: ToolChatModel;
-    catalog: CatalogSearch;
+    catalog: AssistantCatalog;
     conversations: Pick<Conversations, "read">;
     saveTurn(turn: ShoppingTurn): Promise<Cart>;
   },
