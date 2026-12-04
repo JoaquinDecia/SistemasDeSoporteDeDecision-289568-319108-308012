@@ -1,14 +1,17 @@
 import { inArray } from "drizzle-orm";
 import { NextRequest } from "next/server";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { HISTORY_WINDOW, type ChatEvent } from "@/modules/asistente/application/conversation";
 import { PostgresConversations } from "@/modules/asistente/infrastructure/db/postgres-conversations";
+import { PostgresCatalogSearch } from "@/modules/catalogo/infrastructure/db/catalog-search";
 import { EMPTY_CART, type Checkout } from "@/modules/ventas/application/checkout";
 import { type StructuredChat, type ToolChatModel } from "@/shared/application/ai-models";
+import { FakeAiModel } from "@/shared/infrastructure/ai/fake-model";
+import { GeminiModel } from "@/shared/infrastructure/ai/gemini";
 import { closeDb, getDb } from "@/shared/infrastructure/db/client";
 import { sessions } from "@/shared/infrastructure/db/sessions.schema";
 import { chatResponse } from "./chat-response";
-import { GET } from "./route";
+import { GET, POST } from "./route";
 
 const ids: string[] = [];
 async function session() {
@@ -18,6 +21,7 @@ async function session() {
 }
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   if (ids.length) await getDb().delete(sessions).where(inArray(sessions.id, ids.splice(0)));
 });
 afterAll(closeDb);
@@ -80,5 +84,47 @@ describe("streaming e historial de tienda", () => {
     expect(restored.at(-2)).toEqual({ role: "user", content: "Buscá un monitor" });
     expect(restored.at(-1)).toMatchObject({ role: "assistant" });
     expect(await reload(other)).toEqual([]);
+  });
+
+  it("permite reintentar un agregado sin duplicarlo si falla el guardado de la conversación", async () => {
+    const id = await session();
+    const [product] = await new PostgresCatalogSearch(getDb()).search({ text: "monitor" });
+    expect(product).toBeDefined();
+    const model = new FakeAiModel(undefined, undefined, async (tools) => {
+      await tools.buscar_productos.execute({ texto: "monitor", precioMaximo: null });
+      expect(await tools.agregar_al_carrito.execute({ productoId: product.id, cantidad: 1 }))
+        .toEqual({ aceptado: true });
+      return { faltaTipoDeProducto: false };
+    });
+    vi.spyOn(GeminiModel.prototype, "structuredChat").mockImplementation((call) => model.structuredChat(call));
+    vi.spyOn(GeminiModel.prototype, "embed").mockResolvedValue([]);
+    vi.spyOn(PostgresConversations.prototype, "append").mockRejectedValueOnce(new Error("Falló el guardado"));
+
+    const url = "http://localhost/api/compras";
+    const cookie = "mercanova_session=" + id;
+    const message = "Agregá un monitor";
+    async function send() {
+      const response = await POST(new NextRequest(url, {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify({ action: "chat", message }),
+      }));
+      expect(response.status).toBe(200);
+      return JSON.parse((await response.text()).trim().split("\n").at(-1)!) as ChatEvent;
+    }
+    async function readStore() {
+      const response = await GET(new NextRequest(url, { headers: { cookie } }));
+      expect(response.status).toBe(200);
+      return response.json();
+    }
+
+    expect(await send()).toMatchObject({ type: "error" });
+    expect(await readStore()).toMatchObject({ cart: EMPTY_CART, history: [] });
+
+    expect(await send()).toMatchObject({ type: "done" });
+    expect(await readStore()).toMatchObject({
+      cart: { items: [{ productId: product.id, quantity: 1 }] },
+      history: [{ role: "user", content: message }, { role: "assistant" }],
+    });
   });
 });
