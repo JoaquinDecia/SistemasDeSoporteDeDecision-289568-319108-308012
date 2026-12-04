@@ -43,6 +43,10 @@ describe("streaming e historial de tienda", () => {
     const model: ToolChatModel = {
       async chat() { throw new Error("No se esperaba un chat sin tools"); },
       async structuredChat<T>(call: StructuredChat<T>): Promise<T> {
+        if (Object.keys(call.tools).length === 0) {
+          expect(call.messages).toHaveLength(HISTORY_WINDOW + 1);
+          return call.output.parse({ tipoProducto: "monitor", uso: null, presupuestoMaximo: null, faltantes: [] });
+        }
         expect(call.stream).toBe(true);
         expect(call.messages).toHaveLength(HISTORY_WINDOW + 1);
         expect(call.messages[0]?.content).toBe("Consulta 2");
@@ -92,6 +96,7 @@ describe("streaming e historial de tienda", () => {
     const [product] = await new PostgresCatalogSearch(getDb()).search({ text: "monitor" });
     expect(product).toBeDefined();
     const model = new FakeAiModel(undefined, undefined, async (tools) => {
+      if (!tools.buscar_productos) return { tipoProducto: "monitor", uso: null, presupuestoMaximo: null, faltantes: [] };
       await tools.buscar_productos.execute({ texto: "monitor", precioMaximo: null });
       expect(await tools.agregar_al_carrito.execute({ productoId: product.id, cantidad: 1 }))
         .toEqual({ aceptado: true });
