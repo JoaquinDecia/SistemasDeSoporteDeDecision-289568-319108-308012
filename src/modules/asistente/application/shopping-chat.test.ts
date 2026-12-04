@@ -2,6 +2,55 @@ import { describe, expect, it, vi } from "vitest";
 import type { ToolChatModel } from "@/shared/application/ai-models";
 import { prepareShoppingChat } from "./shopping-chat";
 
+describe("casos límite del asistente", () => {
+  const product = { id: "MN-MON-1234", name: "Monitor buscado", currentPrice: "150.00", currency: "USD", available: 0 };
+  const substitute = { ...product, id: "MN-MON-5678", name: "Monitor sustituto", available: 3 };
+  const intent = { tipoProducto: "monitor", uso: null, presupuestoMaximo: 210, faltantes: [],
+    referenciaExacta: product.id, fueraDeAlcance: false };
+
+  function interpreted(value: Record<string, unknown>) {
+    const model: ToolChatModel = {
+      async chat() { throw new Error("No se esperaba texto libre"); },
+      async structuredChat(call) {
+        expect(call.tools).toEqual({});
+        return call.output.parse(value);
+      },
+    };
+    return model;
+  }
+
+  it("no sustituye silenciosamente una referencia inexistente por una búsqueda aproximada", async () => {
+    const catalog = { search: vi.fn(async () => [substitute]), exact: vi.fn(async () => null) };
+
+    const turn = await prepareShoppingChat("Buscá el MN-MON-1234", interpreted(intent), catalog);
+    expect(turn.reply).toMatch(/no encontré/i);
+    expect(catalog.exact).toHaveBeenCalledWith(product.id);
+    expect(catalog.search).not.toHaveBeenCalled();
+  });
+
+  it("avisa cuando no hay stock y muestra sustitutos relacionados con disponibilidad real", async () => {
+    const catalog = { search: vi.fn(async () => []), exact: async () => ({ ...product, active: true }),
+      alternatives: vi.fn(async () => [substitute]) };
+    const emit = vi.fn();
+
+    const turn = await prepareShoppingChat("¿Hay MN-MON-1234?", interpreted(intent), catalog,
+      { emit, history: [], signal: new AbortController().signal });
+    expect(turn.reply).toMatch(/agotado|sin stock/i);
+    expect(catalog.alternatives).toHaveBeenCalledWith(product.id, 210);
+    expect(emit).toHaveBeenCalledWith({ type: "products", products: [expect.objectContaining({ id: substitute.id, available: 3 })] });
+  });
+
+  it("explica el alcance de la tienda sin buscar si la consulta es ajena", async () => {
+    const catalog = { search: vi.fn(async () => []) };
+    const turn = await prepareShoppingChat("¿Cómo va a estar el tiempo?", interpreted({
+      ...intent, tipoProducto: null, referenciaExacta: null, fueraDeAlcance: true,
+    }), catalog);
+
+    expect(turn.reply).toMatch(/solo puedo ayudarte/i);
+    expect(catalog.search).not.toHaveBeenCalled();
+  });
+});
+
 describe("comparación de productos", () => {
   it("devuelve una tabla con datos actuales y una conclusión sin cifras inventadas", async () => {
     const products = [

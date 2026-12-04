@@ -7,7 +7,7 @@ import { PostgresConversations } from "@/modules/asistente/infrastructure/db/pos
 import { PostgresCatalogSearch } from "@/modules/catalogo/infrastructure/db/catalog-search";
 import { EMPTY_CART } from "@/modules/ventas/application/checkout";
 import { PostgresCheckout } from "@/modules/ventas/infrastructure/db/postgres-checkout";
-import { type StructuredChat, type ToolChatModel } from "@/shared/application/ai-models";
+import { AiError, type StructuredChat, type ToolChatModel } from "@/shared/application/ai-models";
 import { FakeAiModel } from "@/shared/infrastructure/ai/fake-model";
 import { GeminiModel } from "@/shared/infrastructure/ai/gemini";
 import { closeDb, getDb } from "@/shared/infrastructure/db/client";
@@ -29,6 +29,28 @@ afterEach(async () => {
 afterAll(closeDb);
 
 describe("streaming e historial de tienda", () => {
+  it("informa la cuota agotada y no aplica un agregado preparado ni altera el historial", async () => {
+    const id = await session();
+    const [product] = await new PostgresCatalogSearch(getDb()).search({ text: "monitor" });
+    const model = new FakeAiModel(undefined, undefined, async (tools) => {
+      if (!tools.buscar_productos) return { tipoProducto: "monitor", uso: null, presupuestoMaximo: null, faltantes: [] };
+      await tools.buscar_productos.execute({ texto: "monitor", precioMaximo: null });
+      expect(await tools.agregar_al_carrito.execute({ productoId: product.id, cantidad: 1 }))
+        .toEqual({ aceptado: true });
+      throw new AiError("IA_CUOTA", "Gemini alcanzó su límite de cuota. Probá de nuevo más tarde.");
+    });
+    vi.spyOn(GeminiModel.prototype, "structuredChat").mockImplementation((call) => model.structuredChat(call));
+    vi.spyOn(GeminiModel.prototype, "embed").mockResolvedValue([]);
+    const url = "http://localhost/api/compras";
+    const cookie = "mercanova_session=" + id;
+    const response = await POST(new NextRequest(url, { method: "POST", headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ action: "chat", message: "Agregá un monitor" }) }));
+    const event = JSON.parse((await response.text()).trim().split("\n").at(-1)!);
+    expect(event).toMatchObject({ type: "error", message: expect.stringContaining("cuota") });
+    const store = await GET(new NextRequest(url, { headers: { cookie } }));
+    expect(await store.json()).toMatchObject({ cart: EMPTY_CART, history: [] });
+  });
+
   it("transmite eventos antes de terminar, limita el contexto y recupera la conversación por cookie", async () => {
     const id = await session();
     const other = await session();
