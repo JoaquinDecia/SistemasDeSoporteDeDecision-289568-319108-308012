@@ -39,9 +39,32 @@ const views = {
   orders: "Órdenes",
 };
 
+function ComparisonTable({ products }: { products: CatalogDetail[] }) {
+  const fields = [...new Set(products.flatMap((product) => product.specs.map(({ name }) => name)))];
+  return <div className="chat-table">
+    <table>
+      <caption>Comparación de productos</caption>
+      <thead><tr><th scope="col">Característica</th>{products.map((product) =>
+        <th scope="col" key={product.id}>{product.name}</th>)}</tr></thead>
+      <tbody>
+        <tr><th scope="row">Precio</th>{products.map((product) =>
+          <td key={product.id}>{money(product.currentPrice, product.currency)}</td>)}</tr>
+        <tr><th scope="row">Stock</th>{products.map((product) =>
+          <td key={product.id}>{product.available > 0 ? product.available : "Agotado"}</td>)}</tr>
+        {fields.map((name) => <tr key={name}><th scope="row">{name}</th>{products.map((product) => {
+          const spec = product.specs.find((entry) => entry.name === name);
+          return <td key={product.id}>{spec?.text ?? (spec?.number != null
+            ? [spec.number, spec.unit].filter((value) => value != null).join(" ") : "No informado")}</td>;
+        })}</tr>)}
+      </tbody>
+    </table>
+  </div>;
+}
+
 export function Shopping() {
   const [view, setView] = useState<keyof typeof views>("catalog");
   const [recommendations, setRecommendations] = useState<ProductCard[]>([]);
+  const [comparison, setComparison] = useState<CatalogDetail[]>([]);
   const [options, setOptions] = useState<CatalogOptions>({ categories: [], brands: [] });
   const [detail, setDetail] = useState<CatalogDetail>();
   const [products, setProducts] = useState<CatalogProduct[]>([]);
@@ -115,6 +138,7 @@ export function Shopping() {
     setError("");
     try {
       setRecommendations([]);
+      setComparison([]);
       const response = await fetch("/api/compras", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -124,6 +148,7 @@ export function Shopping() {
       await readChatStream(response.body, (event) => {
         if (event.type === "status") setStatus(event.message);
         if (event.type === "products") setRecommendations(event.products);
+        if (event.type === "comparison") setComparison(event.products);
         if (event.type === "done") {
           setHistory((current) => [...current, { role: "user", content: message }, { role: "assistant", content: event.reply }]);
           setCart(event.cart);
@@ -133,6 +158,7 @@ export function Shopping() {
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "No se pudo enviar la consulta.");
       setRecommendations([]);
+      setComparison([]);
     } finally {
       setStatus("");
       setBusy(null);
@@ -256,6 +282,7 @@ export function Shopping() {
               </li>)}
             </ol>}
             {status ? <p className="notice" role="status">{status}</p> : null}
+            {comparison.length >= 2 && <ComparisonTable products={comparison} />}
             {recommendations.length > 0 && <section className="chat-results" aria-label="Productos recomendados">
               <ul className="product-list">
                 {recommendations.map((product) => <li key={product.id}>

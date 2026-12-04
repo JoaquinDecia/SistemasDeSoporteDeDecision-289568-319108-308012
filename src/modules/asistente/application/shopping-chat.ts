@@ -14,6 +14,10 @@ const searchInput = z.object({
 
 const productId = z.string().trim().min(1).max(100);
 const detailInput = z.object({ productoId: productId });
+const compareInput = z.object({
+  productoIds: z.array(productId).min(2).max(4)
+    .refine((ids) => new Set(ids).size === ids.length, "Elegí productos distintos."),
+});
 
 const addInput = z.object({
   productoId: productId,
@@ -51,6 +55,21 @@ function productCard(product: CatalogProduct, detail: CatalogDetail | null, use:
   };
 }
 
+function comparisonReply(products: CatalogDetail[]): string {
+  if (products.length < 2) return "No pude encontrar todos los productos. Indicame los IDs que querés comparar.";
+  const available = products.filter((product) => product.available > 0);
+  if (!available.length) return "Ninguna de las opciones comparadas tiene stock.";
+  if (available.length === 1) return available[0].name + " es la única opción disponible de la comparación.";
+  if (available.some((product) => product.currency !== available[0].currency)) {
+    return "Las opciones disponibles tienen precios en monedas distintas. Compará las especificaciones de la tabla.";
+  }
+  const minimum = Math.min(...available.map((product) => Number(product.currentPrice)));
+  const cheapest = available.filter((product) => Number(product.currentPrice) === minimum);
+  return cheapest.length === 1
+    ? cheapest[0].name + " es la opción disponible más económica. Mirá la tabla si priorizás otra característica."
+    : "Hay un empate en el menor precio entre las opciones disponibles. Mirá la tabla para elegir por especificaciones.";
+}
+
 export type ShoppingTurn = { reply: string; addition?: z.infer<typeof addInput> };
 
 export async function prepareShoppingChat(
@@ -65,6 +84,8 @@ export async function prepareShoppingChat(
 ): Promise<ShoppingTurn> {
   const outcome: {
     products?: ProductCard[];
+    comparison?: CatalogDetail[];
+    incompleteComparison?: boolean;
     addition?: z.infer<typeof addInput>;
   } = {};
   const messages: ChatMessage[] = [...(options?.history.slice(-HISTORY_WINDOW) ?? []), { role: "user", content: message }];
@@ -90,6 +111,7 @@ export async function prepareShoppingChat(
     system: [
       "Sos el asistente de compras de MercaNova.",
       "Usá buscar_productos para recomendar; si pide datos de un producto identificado, usá ver_detalle_producto con el ID del catálogo.",
+      "Si pide comparar, usá comparar_productos con 2 a 4 IDs del usuario, historial o catálogo. No inventes IDs.",
       "Usá términos cortos del catálogo, que está en inglés. Por ejemplo monitor, laptop o headphones.",
       "Respetá el precio máximo indicado en USD. Si no lo indica, usá null.",
       "Si el usuario exige una categoría o marca, pasá sus nombres del catálogo; si no, omitilos.",
@@ -135,6 +157,18 @@ export async function prepareShoppingChat(
           }
           return detail;
         },
+      }, comparar_productos: {
+        description: "Compara 2 a 4 IDs de productos activos con especificaciones, precio y stock actuales.",
+        inputSchema: compareInput,
+        async execute(input: unknown) {
+          const { productoIds } = compareInput.parse(input);
+          const products = await Promise.all(productoIds.map((id) => catalog.detail?.(id)));
+          const details = products.filter((product): product is CatalogDetail => product != null);
+          outcome.incompleteComparison = details.length !== products.length;
+          outcome.comparison = details;
+          if (details.length >= 2) options?.emit({ type: "comparison", products: details });
+          return details;
+        },
       } } : {}),
       agregar_al_carrito: {
         description: "Solicita agregar al carrito un producto encontrado si el usuario lo pidió.",
@@ -157,9 +191,12 @@ export async function prepareShoppingChat(
   let reply = "No pude buscar ese producto. Probá de nuevo con su nombre.";
   if (outcome.addition) {
     reply = "Agregué el producto al carrito. Podés revisar el importe y confirmar la compra.";
+  } else if (outcome.comparison) {
+    reply = comparisonReply(outcome.comparison);
+    if (outcome.incompleteComparison && outcome.comparison.length >= 2) reply += " No encontré todos los productos solicitados.";
   } else if (outcome.products) {
     reply = outcome.products.length > 0
-      ? "Estos son los productos que encontré."
+      ? "Estos son los productos que encontré: " + outcome.products.map(({ name, id }) => name + " (" + id + ")").join(", ") + "."
       : "No encontré productos disponibles con esos filtros.";
   }
   return { reply, addition: outcome.addition };

@@ -1,3 +1,4 @@
+import type { CatalogDetail } from "@/modules/catalogo/application/browse-catalog";
 import type { CatalogProduct } from "@/modules/catalogo/application/search-products";
 import type { Cart } from "@/modules/ventas/application/checkout";
 import type { ChatMessage } from "@/shared/application/ai-models";
@@ -13,5 +14,6 @@ export type ProductCard = CatalogProduct & { reason?: string };
 export type ChatEvent =
   | { type: "status"; message: string }
   | { type: "products"; products: ProductCard[] }
+  | { type: "comparison"; products: CatalogDetail[] }
   | { type: "done"; reply: string; cart: Cart }
   | { type: "error"; message: string };
