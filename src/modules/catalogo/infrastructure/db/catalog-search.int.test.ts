@@ -35,6 +35,20 @@ describe("estrategias de búsqueda", () => {
     }
   });
 
+  it.each([-1, 0])("descarta resultados sin coincidencia textual y con similitud coseno %s", async (similarity) => {
+    const db = getDb();
+    const [sample] = await new PostgresCatalogSearch(db).search({});
+    const [record] = await db.select().from(products).where(eq(products.id, sample.id));
+    const unrelated = [similarity, 1 + similarity, ...vector.slice(2)];
+    await db.update(products).set({ embedding: unrelated }).where(eq(products.id, sample.id));
+    try {
+      const search = new PostgresCatalogSearch(db, model, "hybrid");
+      expect(await search.search({ text: "fn-ningun-producto", category: record.categoryId })).toEqual([]);
+    } finally {
+      await db.update(products).set({ embedding: record.embedding }).where(eq(products.id, sample.id));
+    }
+  });
+
   it("degrada a filtros cuando no hay embeddings para los productos elegibles", async () => {
     const db = getDb();
     const query = { text: "headphones" };
