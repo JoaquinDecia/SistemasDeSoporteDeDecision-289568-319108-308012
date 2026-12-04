@@ -3,10 +3,12 @@ import type { CatalogProduct } from "@/modules/catalogo/application/search-produ
 import type { Cart } from "@/modules/ventas/application/checkout";
 import type { ChatMessage } from "@/shared/application/ai-models";
 
+import type { ToolTrace } from "./tool-trace";
+
 export const HISTORY_WINDOW = 20;
 export interface Conversations {
   read(sessionId: string, limit?: number): Promise<ChatMessage[]>;
-  append(sessionId: string, user: string, assistant: string): Promise<void>;
+  append(sessionId: string, user: string, assistant: string, traces?: ToolTrace[]): Promise<void>;
 }
 
 export type ProductCard = CatalogProduct & { reason?: string };
