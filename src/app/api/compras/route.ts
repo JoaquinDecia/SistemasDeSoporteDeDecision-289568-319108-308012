@@ -88,7 +88,10 @@ export async function POST(request: NextRequest) {
     const { message } = parsed.data;
     response = chatResponse({ message, sessionId: session.id, signal: request.signal }, {
       model,
-      catalog: new PostgresCatalogSearch(db, model, "hybrid"),
+      catalog: {
+        search: (filters) => new PostgresCatalogSearch(db, model, "hybrid").search(filters),
+        detail: (id) => new PostgresCatalogBrowse(db).detail(id),
+      },
       conversations: new PostgresConversations(db),
       saveTurn: (turn) => db.transaction((tx) => saveShoppingTurn(
         session.id, message, turn, new PostgresCheckout(tx), new PostgresConversations(tx),

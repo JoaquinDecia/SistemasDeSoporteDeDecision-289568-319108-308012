@@ -8,8 +8,10 @@ export interface Conversations {
   append(sessionId: string, user: string, assistant: string): Promise<void>;
 }
 
+export type ProductCard = CatalogProduct & { reason?: string };
+
 export type ChatEvent =
   | { type: "status"; message: string }
-  | { type: "products"; products: CatalogProduct[] }
+  | { type: "products"; products: ProductCard[] }
   | { type: "done"; reply: string; cart: Cart }
   | { type: "error"; message: string };

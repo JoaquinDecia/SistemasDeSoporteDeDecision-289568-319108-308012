@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import type { ProductCard } from "@/modules/asistente/application/conversation";
 import type { ChatMessage } from "@/shared/application/ai-models";
 import { readChatStream } from "./chat-stream";
 import type { CatalogDetail, CatalogOptions } from "@/modules/catalogo/application/browse-catalog";
@@ -40,7 +41,7 @@ const views = {
 
 export function Shopping() {
   const [view, setView] = useState<keyof typeof views>("catalog");
-  const [recommendations, setRecommendations] = useState<CatalogProduct[]>([]);
+  const [recommendations, setRecommendations] = useState<ProductCard[]>([]);
   const [options, setOptions] = useState<CatalogOptions>({ categories: [], brands: [] });
   const [detail, setDetail] = useState<CatalogDetail>();
   const [products, setProducts] = useState<CatalogProduct[]>([]);
@@ -258,7 +259,11 @@ export function Shopping() {
             {recommendations.length > 0 && <section className="chat-results" aria-label="Productos recomendados">
               <ul className="product-list">
                 {recommendations.map((product) => <li key={product.id}>
-                  <strong>{product.name}</strong>
+                  <div>
+                    <strong>{product.name}</strong>
+                    <small>{product.available > 0 ? product.available + " disponibles" : "Agotado"}</small>
+                    {product.reason && <small>{product.reason}</small>}
+                  </div>
                   <span>{money(product.currentPrice, product.currency)}</span>
                 </li>)}
               </ul>

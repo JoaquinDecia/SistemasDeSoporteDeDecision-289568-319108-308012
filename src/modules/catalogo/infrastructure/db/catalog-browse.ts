@@ -38,6 +38,7 @@ export class PostgresCatalogBrowse implements CatalogBrowse {
   async detail(id: string) {
     const [product] = await this.db.select({
       ...selection, description: products.description, brand: brands.name, category: categories.name,
+      recommendedFor: products.recommendedFor,
     }).from(products)
       .innerJoin(brands, eq(products.brandId, brands.id))
       .innerJoin(categories, eq(products.categoryId, categories.id))
