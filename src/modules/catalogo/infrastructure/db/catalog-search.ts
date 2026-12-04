@@ -1,4 +1,4 @@
-import { and, asc, cosineDistance, eq, gt, ilike, isNotNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, cosineDistance, eq, gt, ilike, lt, lte, or, sql } from "drizzle-orm";
 import type { CatalogSearch, ProductFilters } from "@/modules/catalogo/application/search-products";
 import { productAvailability } from "@/modules/ventas/infrastructure/db/schema";
 import { AiError, EMBEDDING_DIMENSIONS, type EmbeddingModel } from "@/shared/application/ai-models";
@@ -56,7 +56,8 @@ export class PostgresCatalogSearch implements CatalogSearch {
     const rank = this.strategy === "hybrid" && lexical
       ? sql<number>`(${distance}) - CASE WHEN ${lexical} THEN 0.25 ELSE 0 END`
       : distance;
-    const semantic = await base().where(and(hardFilters, isNotNull(products.embedding)))
+    // La distancia coseno es 1 menos la similitud. Solo aceptamos similitud positiva.
+    const semantic = await base().where(and(hardFilters, lt(distance, 1)))
       .orderBy(asc(rank), asc(prices.currentPrice), asc(products.id)).limit(LIMIT);
     if (!semantic.length) return fallback();
     if (this.strategy !== "hybrid" || semantic.length === LIMIT) return semantic;
