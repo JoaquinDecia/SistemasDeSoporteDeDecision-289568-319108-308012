@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import type { ChatEvent, Conversations } from "@/modules/asistente/application/conversation";
+import { HISTORY_WINDOW, type ChatEvent, type Conversations } from "@/modules/asistente/application/conversation";
 import { runShoppingChat } from "@/modules/asistente/application/shopping-chat";
 import type { CatalogSearch } from "@/modules/catalogo/application/search-products";
 import type { Checkout } from "@/modules/ventas/application/checkout";
@@ -20,7 +20,7 @@ export function chatResponse(
       }
       try {
         emit({ type: "status", message: "Preparando la respuesta…" });
-        const history = await services.conversations.read(input.sessionId);
+        const history = await services.conversations.read(input.sessionId, HISTORY_WINDOW);
         const result = await runShoppingChat(
           input.message, input.sessionId, services.model, services.catalog, services.checkout, { history, emit, signal },
         );

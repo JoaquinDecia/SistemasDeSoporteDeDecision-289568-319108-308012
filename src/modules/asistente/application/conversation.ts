@@ -4,7 +4,7 @@ import type { ChatMessage } from "@/shared/application/ai-models";
 
 export const HISTORY_WINDOW = 20;
 export interface Conversations {
-  read(sessionId: string): Promise<ChatMessage[]>;
+  read(sessionId: string, limit?: number): Promise<ChatMessage[]>;
   append(sessionId: string, user: string, assistant: string): Promise<void>;
 }
 

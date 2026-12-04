@@ -1,6 +1,6 @@
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
-import { HISTORY_WINDOW, type Conversations } from "@/modules/asistente/application/conversation";
+import type { Conversations } from "@/modules/asistente/application/conversation";
 import type { ChatMessage } from "@/shared/application/ai-models";
 import type { Database } from "@/shared/infrastructure/db/client";
 import { sessions } from "@/shared/infrastructure/db/sessions.schema";
@@ -11,11 +11,12 @@ const textParts = z.array(z.object({ type: z.literal("text"), text: z.string() }
 export class PostgresConversations implements Conversations {
   constructor(private readonly db: Database) {}
 
-  async read(sessionId: string): Promise<ChatMessage[]> {
-    const rows = await this.db.select({ role: messages.role, parts: messages.parts })
+  async read(sessionId: string, limit?: number): Promise<ChatMessage[]> {
+    const query = this.db.select({ role: messages.role, parts: messages.parts })
       .from(messages).innerJoin(conversations, eq(conversations.id, messages.conversationId))
       .where(eq(conversations.sessionId, sessionId))
-      .orderBy(desc(messages.createdAt), desc(messages.id)).limit(HISTORY_WINDOW);
+      .orderBy(desc(messages.createdAt), desc(messages.id));
+    const rows = await (limit === undefined ? query : query.limit(limit));
     return rows.reverse().flatMap(({ role, parts }) => {
       const parsed = textParts.safeParse(parts);
       if (!parsed.success || (role !== "user" && role !== "assistant")) return [];
