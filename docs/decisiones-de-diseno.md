@@ -23,7 +23,7 @@ Cada decisión se tomó eligiendo entre tres alternativas, comparadas por mérit
 | 13 | Stock | Disponible = suma de los depósitos | Vigente |
 | 14 | Stock | Descuento al confirmar, en una transacción | Vigente |
 | 15 | Acceso a datos | Drizzle ORM | Vigente |
-| 16 | Datos | Seed automático al levantar Docker | Vigente |
+| 16 | Datos | Importación única y recuperación automática de embeddings al levantar Docker | Vigente (modificada) |
 | 17 | Frontend | Tienda con chat lateral | Vigente |
 | 18 | Testing | Unitarios + integración con LLM simulado + E2E + evaluaciones con Gemini real | Vigente (modificada) |
 | 19 | Proceso | Milestones por fase + labels | Vigente |
@@ -49,6 +49,7 @@ Cada decisión se tomó eligiendo entre tres alternativas, comparadas por mérit
 | 39 | Ventas | Orden con UUID y número correlativo visible | Vigente |
 | 40 | Ventas | Ítems de orden con copia de datos + referencia | Vigente |
 | 41 | Persistencia | Claves del catálogo: ids del dataset | Vigente |
+| 42 | CI | Workflow para PR hacia `main` y job limitado al `develop` del repositorio | Vigente |
 
 ---
 
@@ -282,15 +283,17 @@ Cada decisión se tomó eligiendo entre tres alternativas, comparadas por mérit
 **Problema.** Cómo se carga el Excel de la cátedra en la base, incluidos los embeddings.
 
 **Alternativas.**
-- *Seed automático al levantar Docker*: si la base está vacía, se corren migraciones, se importa el Excel y se generan embeddings.
-- *Comando manual documentado*: arranque más liviano, pero con un paso que el docente puede saltearse.
-- *Datos preprocesados en el repositorio*: arranque inmediato, con archivos grandes versionados que hay que regenerar si cambia el modelo de embeddings.
+- *Importación única y recuperación automática*: importar el Excel cuando el catálogo está vacío y completar embeddings pendientes en los arranques. Permite recuperarse de fallos del proveedor.
+- *Ejecutar todo solo en el primer arranque*: evita consultas de arranque posteriores y requiere un mecanismo adicional si Gemini falla al importar.
+- *Completar embeddings con un comando manual*: da control sobre la cuota y agrega un paso operativo.
 
-**Decisión.** Seed automático al levantar Docker, que se ejecuta solo si la base está vacía.
+**Decisión.** Al levantar Docker se aplican migraciones pendientes. El Excel se importa solo si el catálogo está vacío. El seed completa en cada arranque los embeddings de productos activos que todavía no tienen vector.
 
-**Justificación.** El docente clona, configura la API key y la aplicación queda lista con `docker compose up` (RNF-07).
+**Justificación.** `docker compose up` deja disponible el catálogo y se puede buscar con filtros si la clave de Gemini falta o el proveedor falla (RNF-07). Los arranques posteriores pueden completar los vectores pendientes.
 
-**Trade-offs.** El primer arranque es más lento y depende de la API de Gemini en ese momento para generar embeddings.
+**Trade-offs.** El arranque puede demorar mientras haya embeddings pendientes. Al completarlos se evitan nuevas solicitudes para esos productos.
+
+**Historial.** En la issue #62 se ratificó el comportamiento de la #9 y se actualizó el registro, que describía todo el seed como una operación exclusiva del primer arranque.
 
 ## 17. Layout: tienda con chat lateral
 
@@ -669,6 +672,24 @@ Cada decisión se tomó eligiendo entre tres alternativas, comparadas por mérit
 
 **Decisión.** Claves de texto con los ids originales.
 
-**Justificación.** El seed puede hacer upsert por clave (repetible, issue #9) y los ids que maneja el asistente coinciden con el dataset.
+**Justificación.** El seed conserva las claves originales del dataset. Los ids que usa el asistente coinciden con los del Excel y las relaciones se cargan directamente.
 
 **Trade-offs.** Claves de texto algo más pesadas que enteros, irrelevante con este volumen.
+
+## 42. CI de los PR hacia main
+
+**Problema.** Ejecutar automáticamente los controles de calidad en los PR de `develop` hacia `main` y dejar el resultado visible en el PR (RNF-05, #11).
+
+**Alternativas.**
+
+- *Filtrar el destino en el workflow y el origen en el job*: usa el evento de PR de GitHub y conserva la evidencia automática. Los PR con otro origen muestran el job omitido.
+- *Despachador externo*: puede filtrar antes de crear una ejecución. Requiere infraestructura, credenciales y publicar el resultado en el PR.
+- *Ejecución manual*: permite elegir cuándo verificar el código y requiere iniciar los controles en cada PR de milestone.
+
+**Decisión.** Mantener el evento `pull_request` para el destino `main` y ejecutar el job de calidad solo cuando el origen es `develop` de este mismo repositorio.
+
+**Justificación.** GitHub aplica el filtro de ramas del evento al destino. Una condición en el job permite verificar la rama y el repositorio de origen y conserva el resultado en el PR. [Documentación de GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#running-your-pull_request-workflow-based-on-the-head-or-base-branch-of-a-pull-request)
+
+**Trade-offs.** GitHub registra una ejecución omitida para PR hacia `main` con otro origen.
+
+**Historial.** En la #62 se acordó mantener el filtro del job y documentar la distinción.
