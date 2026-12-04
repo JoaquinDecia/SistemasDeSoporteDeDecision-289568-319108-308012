@@ -49,6 +49,21 @@ describe("estrategias de búsqueda", () => {
     }
   });
 
+  it("mantiene el modo semántico cuando hay vectores elegibles sin similitud positiva", async () => {
+    const db = getDb();
+    const query = { text: "headphones" };
+    const [sample] = await new PostgresCatalogSearch(db).search(query);
+    const [record] = await db.select().from(products).where(eq(products.id, sample.id));
+    await db.update(products).set({ embedding: [-1, ...vector.slice(1)] }).where(eq(products.id, sample.id));
+    try {
+      const filters = { ...query, category: record.categoryId, brand: record.brandId };
+      expect(await new PostgresCatalogSearch(db).search(filters)).toContainEqual(sample);
+      expect(await new PostgresCatalogSearch(db, model, "semantic").search(filters)).toEqual([]);
+    } finally {
+      await db.update(products).set({ embedding: record.embedding }).where(eq(products.id, sample.id));
+    }
+  });
+
   it("degrada a filtros cuando no hay embeddings para los productos elegibles", async () => {
     const db = getDb();
     const query = { text: "headphones" };
