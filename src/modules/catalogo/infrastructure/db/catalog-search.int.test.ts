@@ -49,6 +49,19 @@ describe("estrategias de búsqueda", () => {
     }
   });
 
+  it("aplica restricciones duras a una búsqueda por ID", async () => {
+    const db = getDb();
+    const search = new PostgresCatalogSearch(db);
+    const [sample] = await search.search({});
+    const [record] = await db.select().from(products).where(eq(products.id, sample.id));
+    const filters = { productId: sample.id, category: record.categoryId, brand: record.brandId };
+
+    expect(await search.search(filters)).toEqual([sample]);
+    expect(await search.search({ ...filters, category: "ninguna" })).toEqual([]);
+    expect(await search.search({ ...filters, brand: "ninguna" })).toEqual([]);
+    expect(await search.search({ ...filters, maxPrice: 0.01 })).toEqual([]);
+  });
+
   it("mantiene el modo semántico cuando hay vectores elegibles sin similitud positiva", async () => {
     const db = getDb();
     const query = { text: "headphones" };

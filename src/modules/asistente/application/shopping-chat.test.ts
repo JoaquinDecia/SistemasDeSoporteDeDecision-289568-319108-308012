@@ -28,8 +28,29 @@ describe("casos límite del asistente", () => {
     expect(catalog.search).not.toHaveBeenCalled();
   });
 
+  it("pide el SKU o ID cuando varios productos comparten el nombre", async () => {
+    const search = vi.fn(async () => []);
+    const catalog = {
+      search,
+      exact: async () => ({
+        kind: "ambiguous" as const,
+        candidates: [{ id: "P-1", sku: "SKU-1" }, { id: "P-2", sku: "SKU-2" }],
+      }),
+    };
+
+    const turn = await prepareShoppingChat("Buscá el Monitor Uno", interpreted({
+      ...intent, referenciaExacta: "Monitor Uno",
+    }), catalog);
+
+    expect(turn.reply).toContain("¿Cuál buscás?");
+    expect(turn.reply).toContain("SKU-1 (P-1)");
+    expect(turn.reply).toContain("SKU-2 (P-2)");
+    expect(turn.addition).toBeUndefined();
+    expect(search).not.toHaveBeenCalled();
+  });
+
   it("avisa cuando no hay stock y muestra sustitutos relacionados con disponibilidad real", async () => {
-    const catalog = { search: vi.fn(async () => []), exact: async () => ({ ...product, active: true }),
+    const catalog = { search: vi.fn(async () => []), exact: async () => ({ ...product, kind: "match" as const, active: true }),
       alternatives: vi.fn(async () => [substitute]) };
     const emit = vi.fn();
 
@@ -84,7 +105,10 @@ describe("herramientas de lectura", () => {
   it("descarta una referencia exacta que no cumple los filtros de categoría y marca", async () => {
     const product = { id: "MN-SSD-0004", name: "SSD", currentPrice: "149.00", currency: "USD", available: 3, active: true };
     const search = vi.fn(async () => []);
-    const catalog = { search, exact: async () => product };
+    const detail = async () => ({
+      ...product, brand: "Original", category: "Storage", description: "SSD", specs: [], recommendedFor: [],
+    });
+    const catalog = { search, detail, exact: async () => ({ ...product, kind: "match" as const }) };
     const emit = vi.fn();
     const model: ToolChatModel = {
       async chat() { throw new Error("No se esperaba texto libre"); },
@@ -93,6 +117,7 @@ describe("herramientas de lectura", () => {
           tipoProducto: "SSD", uso: null, presupuestoMaximo: 200, faltantes: [], referenciaExacta: product.id,
         });
         await call.tools.buscar_productos.execute({ texto: "SSD", precioMaximo: 300, categoria: "Monitors", marca: "Otra" });
+        await call.tools.ver_detalle_producto.execute({ productoId: product.id });
         return call.output.parse({ faltaTipoDeProducto: false });
       },
     };
