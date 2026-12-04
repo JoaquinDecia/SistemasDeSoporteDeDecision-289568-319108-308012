@@ -2,9 +2,11 @@ import { inArray } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { HISTORY_WINDOW, type ChatEvent } from "@/modules/asistente/application/conversation";
+import { saveShoppingTurn } from "@/modules/asistente/application/shopping-chat";
 import { PostgresConversations } from "@/modules/asistente/infrastructure/db/postgres-conversations";
 import { PostgresCatalogSearch } from "@/modules/catalogo/infrastructure/db/catalog-search";
-import { EMPTY_CART, type Checkout } from "@/modules/ventas/application/checkout";
+import { EMPTY_CART } from "@/modules/ventas/application/checkout";
+import { PostgresCheckout } from "@/modules/ventas/infrastructure/db/postgres-checkout";
 import { type StructuredChat, type ToolChatModel } from "@/shared/application/ai-models";
 import { FakeAiModel } from "@/shared/infrastructure/ai/fake-model";
 import { GeminiModel } from "@/shared/infrastructure/ai/gemini";
@@ -26,17 +28,13 @@ afterEach(async () => {
 });
 afterAll(closeDb);
 
-const checkout: Checkout = {
-  async read() { return EMPTY_CART; },
-  async add() { throw new Error("No se esperaba modificar el carrito"); },
-  async confirm() { throw new Error("No se esperaba confirmar"); },
-};
-
 describe("streaming e historial de tienda", () => {
   it("transmite eventos antes de terminar, limita el contexto y recupera la conversación por cookie", async () => {
     const id = await session();
     const other = await session();
-    const storage = new PostgresConversations(getDb());
+    const db = getDb();
+    const storage = new PostgresConversations(db);
+    const message = "Buscá un monitor";
     for (let i = 0; i < HISTORY_WINDOW / 2 + 2; i++) {
       await storage.append(id, "Consulta " + i, "Respuesta " + i);
     }
@@ -54,8 +52,11 @@ describe("streaming e historial de tienda", () => {
         return call.output.parse({ faltaTipoDeProducto: false });
       },
     };
-    const response = chatResponse({ message: "Buscá un monitor", sessionId: id, signal: new AbortController().signal }, {
-      model, catalog: { async search() { return []; } }, checkout, conversations: storage,
+    const response = chatResponse({ message, sessionId: id, signal: new AbortController().signal }, {
+      model,
+      catalog: { async search() { return []; } },
+      conversations: storage,
+      saveTurn: (turn) => saveShoppingTurn(id, message, turn, new PostgresCheckout(db), storage),
     });
     const reader = response.body!.getReader();
     const next = async () => JSON.parse(new TextDecoder().decode((await reader.read()).value)) as ChatEvent;

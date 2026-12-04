@@ -2,14 +2,14 @@ import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Conversations } from "@/modules/asistente/application/conversation";
 import type { ChatMessage } from "@/shared/application/ai-models";
-import type { Database } from "@/shared/infrastructure/db/client";
+import type { Database, DatabaseTransaction } from "@/shared/infrastructure/db/client";
 import { sessions } from "@/shared/infrastructure/db/sessions.schema";
 import { conversations, messages } from "./schema";
 
 const textParts = z.array(z.object({ type: z.literal("text"), text: z.string() }));
 
 export class PostgresConversations implements Conversations {
-  constructor(private readonly db: Database) {}
+  constructor(private readonly db: Database | DatabaseTransaction) {}
 
   async read(sessionId: string, limit?: number): Promise<ChatMessage[]> {
     const query = this.db.select({ role: messages.role, parts: messages.parts })
@@ -26,9 +26,9 @@ export class PostgresConversations implements Conversations {
 
   async append(sessionId: string, user: string, assistant: string) {
     await this.db.transaction(async (tx) => {
-      // La fila de sesión serializa la creación de la conversación y los turnos.
+      // Serializa los turnos y permite las referencias a la sesión desde el carrito.
       const [session] = await tx.select({ id: sessions.id }).from(sessions)
-        .where(eq(sessions.id, sessionId)).for("update");
+        .where(eq(sessions.id, sessionId)).for("no key update");
       if (!session) throw new Error("No se encontró la sesión de la conversación.");
       const [existing] = await tx.select({ id: conversations.id }).from(conversations)
         .where(eq(conversations.sessionId, sessionId)).limit(1);

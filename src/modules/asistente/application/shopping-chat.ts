@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { CatalogProduct, CatalogSearch } from "@/modules/catalogo/application/search-products";
 import type { Checkout } from "@/modules/ventas/application/checkout";
 import type { ChatMessage, ToolChatModel } from "@/shared/application/ai-models";
-import { HISTORY_WINDOW, type ChatEvent } from "./conversation";
+import { HISTORY_WINDOW, type ChatEvent, type Conversations } from "./conversation";
 
 const searchInput = z.object({
   texto: z.string().trim().min(2).max(160).nullable(),
@@ -20,18 +20,18 @@ const interpretation = z.object({
   faltaTipoDeProducto: z.boolean(),
 });
 
-export async function runShoppingChat(
+export type ShoppingTurn = { reply: string; addition?: z.infer<typeof addInput> };
+
+export async function prepareShoppingChat(
   message: string,
-  sessionId: string,
   model: ToolChatModel,
   catalog: CatalogSearch,
-  checkout: Checkout,
   options?: {
     history: ChatMessage[];
     emit(event: ChatEvent): void;
     signal: AbortSignal;
   },
-) {
+): Promise<ShoppingTurn> {
   const outcome: {
     products?: CatalogProduct[];
     addition?: z.infer<typeof addInput>;
@@ -84,9 +84,6 @@ export async function runShoppingChat(
   });
 
   options?.signal.throwIfAborted();
-  const cart = outcome.addition
-    ? await checkout.add(sessionId, outcome.addition.productoId, outcome.addition.cantidad)
-    : await checkout.read(sessionId);
 
   let reply = "Decime qué tipo de producto buscás.";
   if (outcome.addition) {
@@ -98,5 +95,19 @@ export async function runShoppingChat(
   } else if (!result.faltaTipoDeProducto) {
     reply = "Indicá un producto y, si querés, un presupuesto máximo.";
   }
-  return { reply, products: outcome.products, cart };
+  return { reply, addition: outcome.addition };
+}
+
+export async function saveShoppingTurn(
+  sessionId: string,
+  message: string,
+  { reply, addition }: ShoppingTurn,
+  checkout: Pick<Checkout, "add" | "read">,
+  conversations: Pick<Conversations, "append">,
+) {
+  const cart = addition
+    ? await checkout.add(sessionId, addition.productoId, addition.cantidad)
+    : await checkout.read(sessionId);
+  await conversations.append(sessionId, message, reply);
+  return cart;
 }

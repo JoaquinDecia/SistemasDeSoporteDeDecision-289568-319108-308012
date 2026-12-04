@@ -1,14 +1,19 @@
 import { NextResponse } from "next/server";
 import { HISTORY_WINDOW, type ChatEvent, type Conversations } from "@/modules/asistente/application/conversation";
-import { runShoppingChat } from "@/modules/asistente/application/shopping-chat";
+import { prepareShoppingChat, type ShoppingTurn } from "@/modules/asistente/application/shopping-chat";
 import type { CatalogSearch } from "@/modules/catalogo/application/search-products";
-import type { Checkout } from "@/modules/ventas/application/checkout";
+import type { Cart } from "@/modules/ventas/application/checkout";
 import { AiError, type ToolChatModel } from "@/shared/application/ai-models";
 import { DomainError } from "@/shared/domain/domain-error";
 
 export function chatResponse(
   input: { message: string; sessionId: string; signal: AbortSignal },
-  services: { model: ToolChatModel; catalog: CatalogSearch; checkout: Checkout; conversations: Conversations },
+  services: {
+    model: ToolChatModel;
+    catalog: CatalogSearch;
+    conversations: Pick<Conversations, "read">;
+    saveTurn(turn: ShoppingTurn): Promise<Cart>;
+  },
 ) {
   const encoder = new TextEncoder();
   const disconnect = new AbortController();
@@ -21,11 +26,11 @@ export function chatResponse(
       try {
         emit({ type: "status", message: "Preparando la respuesta…" });
         const history = await services.conversations.read(input.sessionId, HISTORY_WINDOW);
-        const result = await runShoppingChat(
-          input.message, input.sessionId, services.model, services.catalog, services.checkout, { history, emit, signal },
+        const turn = await prepareShoppingChat(
+          input.message, services.model, services.catalog, { history, emit, signal },
         );
-        await services.conversations.append(input.sessionId, input.message, result.reply);
-        emit({ type: "done", reply: result.reply, cart: result.cart });
+        const cart = await services.saveTurn(turn);
+        emit({ type: "done", reply: turn.reply, cart });
       } catch (error) {
         const message = error instanceof AiError || error instanceof DomainError
           ? error.message : "No se pudo completar la conversación. Probá de nuevo.";
