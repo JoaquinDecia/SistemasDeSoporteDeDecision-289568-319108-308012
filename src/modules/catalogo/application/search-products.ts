@@ -1,4 +1,5 @@
 export type ProductFilters = {
+  productId?: string;
   text?: string;
   maxPrice?: number;
   category?: string;

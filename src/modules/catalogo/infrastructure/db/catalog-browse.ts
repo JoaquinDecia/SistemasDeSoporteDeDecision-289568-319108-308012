@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gt, lte, or, sql } from "drizzle-orm";
-import type { BrowseFilters, CatalogBrowse } from "@/modules/catalogo/application/browse-catalog";
+import type { BrowseFilters, CatalogBrowse, ExactCatalogReference } from "@/modules/catalogo/application/browse-catalog";
 import { productAvailability } from "@/modules/ventas/infrastructure/db/schema";
 import type { Database } from "@/shared/infrastructure/db/client";
 import { catalogText } from "./catalog-text";
@@ -35,7 +35,7 @@ export class PostgresCatalogBrowse implements CatalogBrowse {
     return { categories: categoryOptions, brands: brandOptions };
   }
 
-  async exact(reference: string) {
+  async exact(reference: string): Promise<ExactCatalogReference | null> {
     const term = reference.trim().toLowerCase();
     if (!term) return null;
     const idOrSku = or(sql`lower(${products.id}) = ${term}`, sql`lower(${products.sku}) = ${term}`);
@@ -43,12 +43,19 @@ export class PostgresCatalogBrowse implements CatalogBrowse {
       .innerJoin(prices, eq(prices.productId, products.id))
       .innerJoin(productAvailability, eq(productAvailability.productId, products.id))
       .where(or(idOrSku, sql`lower(${products.name}) = ${term}`))
-      .orderBy(sql`case when ${idOrSku} then 0 else 1 end`, asc(products.id)).limit(2);
-    const match = rows.find(({ id, sku }) => id.toLowerCase() === term || sku.toLowerCase() === term)
+      .orderBy(asc(products.id));
+
+    const byCode = rows.find(({ id }) => id.toLowerCase() === term)
+      ?? rows.find(({ sku }) => sku.toLowerCase() === term);
+    const candidates = rows.filter(({ active }) => active);
+    const match = byCode ?? (candidates.length === 1 ? candidates[0] : undefined)
       ?? (rows.length === 1 ? rows[0] : undefined);
-    if (!match) return null;
-    const { id, name, currentPrice, currency, available, active } = match;
-    return { id, name, currentPrice, currency, available, active };
+    if (match) {
+      const { id, name, currentPrice, currency, available, active } = match;
+      return { kind: "match", id, name, currentPrice, currency, available, active };
+    }
+    if (candidates.length === 0) return null;
+    return { kind: "ambiguous", candidates: candidates.map(({ id, sku }) => ({ id, sku })) };
   }
 
   alternatives(id: string, maxPrice?: number) {

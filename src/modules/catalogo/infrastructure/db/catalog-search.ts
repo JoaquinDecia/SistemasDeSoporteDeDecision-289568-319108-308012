@@ -1,4 +1,4 @@
-import { and, asc, cosineDistance, eq, gt, ilike, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, cosineDistance, eq, gt, ilike, isNotNull, lt, lte, or, sql } from "drizzle-orm";
 import type { CatalogSearch, ProductFilters } from "@/modules/catalogo/application/search-products";
 import { productAvailability } from "@/modules/ventas/infrastructure/db/schema";
 import { AiError, EMBEDDING_DIMENSIONS, type EmbeddingModel } from "@/shared/application/ai-models";
@@ -21,6 +21,7 @@ export class PostgresCatalogSearch implements CatalogSearch {
     const lexical = catalogText(text);
     const hardFilters = and(
       eq(products.active, true),
+      filters.productId === undefined ? undefined : eq(products.id, filters.productId),
       gt(productAvailability.availableQty, 0),
       filters.maxPrice === undefined ? undefined : lte(prices.currentPrice, String(filters.maxPrice)),
       filters.category ? or(eq(categories.id, filters.category), ilike(categories.name, escapeLike(filters.category))) : undefined,
@@ -59,8 +60,12 @@ export class PostgresCatalogSearch implements CatalogSearch {
     // La distancia coseno es 1 menos la similitud. Solo aceptamos similitud positiva.
     const semantic = await base().where(and(hardFilters, lt(distance, 1)))
       .orderBy(asc(rank), asc(prices.currentPrice), asc(products.id)).limit(LIMIT);
-    if (!semantic.length) return fallback();
-    if (this.strategy !== "hybrid" || semantic.length === LIMIT) return semantic;
+    if (this.strategy === "semantic") {
+      if (semantic.length > 0) return semantic;
+      const [withEmbedding] = await base().where(and(hardFilters, isNotNull(products.embedding))).limit(1);
+      return withEmbedding ? [] : fallback();
+    }
+    if (semantic.length === LIMIT) return semantic;
 
     const ids = new Set(semantic.map(({ id }) => id));
     const lexicalResults = await fallback();
