@@ -2,6 +2,35 @@ import { describe, expect, it, vi } from "vitest";
 import type { ToolChatModel } from "@/shared/application/ai-models";
 import { prepareShoppingChat } from "./shopping-chat";
 
+describe("comparación de productos", () => {
+  it("devuelve una tabla con datos actuales y una conclusión sin cifras inventadas", async () => {
+    const products = [
+      { id: "MN-MON-1111", name: "Monitor Uno", currentPrice: "189.00", available: 0 },
+      { id: "MN-MON-2222", name: "Monitor Dos", currentPrice: "199.00", available: 4 },
+    ].map((item) => ({ ...item, currency: "USD", brand: "Marca", category: "Monitors",
+      description: "Monitor IPS", recommendedFor: [], specs: [{ name: "panel", text: "IPS", number: null, unit: null }] }));
+    const detail = vi.fn(async (id: string) => products.find((product) => product.id === id) ?? null);
+    const emit = vi.fn();
+    const model: ToolChatModel = {
+      async chat() { throw new Error("No se esperaba texto libre"); },
+      async structuredChat(call) {
+        if (!call.tools.buscar_productos) return call.output.parse({
+          tipoProducto: "monitor", uso: null, presupuestoMaximo: null, faltantes: [],
+        });
+        expect(await call.tools.comparar_productos.execute({ productoIds: products.map(({id}) => id) })).toEqual(products);
+        return call.output.parse({ faltaTipoDeProducto: false });
+      },
+    };
+
+    const turn = await prepareShoppingChat("Compará los dos monitores por su ID", model,
+      { search: async () => [], detail }, { history: [], emit, signal: new AbortController().signal });
+
+    expect(emit).toHaveBeenCalledWith({ type: "comparison", products });
+    expect(turn.reply).toContain("Monitor Dos");
+    expect(turn.reply).not.toMatch(/189|199/);
+  });
+});
+
 describe("herramientas de lectura", () => {
   it("lee el detalle y emite una tarjeta con precio, stock y motivo basados en el catálogo", async () => {
     const product = { id: "P-1", name: "Monitor Uno", currentPrice: "149.00", currency: "USD", available: 3,
