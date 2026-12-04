@@ -85,12 +85,15 @@ export async function POST(request: NextRequest) {
     const session = await resolveSession(db, sessionId);
     if (session.created) newSessionId = session.id;
     const model = new GeminiModel();
+    const browsing = new PostgresCatalogBrowse(db);
     const { message } = parsed.data;
     response = chatResponse({ message, sessionId: session.id, signal: request.signal }, {
       model,
       catalog: {
         search: (filters) => new PostgresCatalogSearch(db, model, "hybrid").search(filters),
-        detail: (id) => new PostgresCatalogBrowse(db).detail(id),
+        detail: (id) => browsing.detail(id),
+        exact: (reference) => browsing.exact(reference),
+        alternatives: (id, maxPrice) => browsing.alternatives(id, maxPrice),
       },
       conversations: new PostgresConversations(db),
       saveTurn: (turn, traces) => db.transaction((tx) => saveShoppingTurn(
