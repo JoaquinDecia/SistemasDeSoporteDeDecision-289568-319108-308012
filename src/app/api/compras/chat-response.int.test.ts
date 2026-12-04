@@ -75,7 +75,8 @@ describe("streaming e historial de tienda", () => {
       return (await response.json()).history;
     }
     const restored = await reload(id);
-    expect(restored).toHaveLength(HISTORY_WINDOW);
+    expect(restored).toHaveLength(HISTORY_WINDOW + 6);
+    expect(restored[0]).toEqual({ role: "user", content: "Consulta 0" });
     expect(restored.at(-2)).toEqual({ role: "user", content: "Buscá un monitor" });
     expect(restored.at(-1)).toMatchObject({ role: "assistant" });
     expect(await reload(other)).toEqual([]);
