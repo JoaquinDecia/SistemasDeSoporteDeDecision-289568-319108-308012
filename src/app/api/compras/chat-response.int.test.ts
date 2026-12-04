@@ -128,6 +128,16 @@ describe("streaming e historial de tienda", () => {
     expect(await readStore()).toMatchObject({ cart: EMPTY_CART, history: [] });
 
     expect(await send()).toMatchObject({ type: "done" });
+    const traces = await new PostgresConversations(getDb()).readToolCalls(id);
+    expect(traces).toEqual([
+      expect.objectContaining({ tool: "buscar_productos", arguments: { texto: "redactado", precioMaximo: null },
+        result: { count: expect.any(Number) }, durationMs: expect.any(Number), turnCommitted: false }),
+      expect.objectContaining({ tool: "agregar_al_carrito", arguments: { productoId: "redactado", cantidad: 1 },
+        result: { accepted: true }, turnCommitted: false }),
+      expect.objectContaining({ tool: "buscar_productos", turnCommitted: true }),
+      expect.objectContaining({ tool: "agregar_al_carrito", turnCommitted: true }),
+    ]);
+    expect(JSON.stringify(traces)).not.toContain("monitor");
     expect(await readStore()).toMatchObject({
       cart: { items: [{ productId: product.id, quantity: 1 }] },
       history: [{ role: "user", content: message }, { role: "assistant" }],
