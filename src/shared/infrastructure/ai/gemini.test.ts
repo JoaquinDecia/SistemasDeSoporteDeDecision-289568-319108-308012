@@ -83,8 +83,8 @@ describe("GeminiModel", () => {
       return Response.json({ candidates: [{ content: { role: "model", parts }, finishReason: "STOP" }] });
     }
     const request = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(answer([{ functionCall: { name: "buscar", args: {} } }]))
-      .mockResolvedValueOnce(answer([{ functionCall: { name: "detalle", args: {} } }]))
+      .mockResolvedValueOnce(answer([{ functionCall: { name: "buscar", args: {} }, thoughtSignature: "YnVzY2Fy" }]))
+      .mockResolvedValueOnce(answer([{ functionCall: { name: "detalle", args: {} }, thoughtSignature: "ZGV0YWxsZQ==" }]))
       .mockResolvedValueOnce(answer([{ text: '{"listo":true}' }]));
     const model = new GeminiModel("clave-de-prueba", request);
     let found = false;
@@ -103,6 +103,7 @@ describe("GeminiModel", () => {
 
     const configuration = request.mock.calls.map(([, options]) =>
       JSON.parse(String(options?.body)).toolConfig?.functionCallingConfig);
+    expect(request).toHaveBeenCalledTimes(3);
     expect(configuration.slice(0, 2)).toEqual([
       { mode: "ANY", allowedFunctionNames: ["buscar"] },
       { mode: "ANY", allowedFunctionNames: ["detalle"] },
