@@ -3,8 +3,8 @@ import type { ToolTrace } from "@/modules/asistente/application/tool-trace";
 import { HISTORY_WINDOW, type ChatEvent, type Conversations } from "@/modules/asistente/application/conversation";
 import { prepareShoppingChat, type AssistantCatalog, type ShoppingTurn } from "@/modules/asistente/application/shopping-chat";
 import type { Cart } from "@/modules/ventas/application/checkout";
-import { AiError, type ToolChatModel } from "@/shared/application/ai-models";
-import { DomainError } from "@/shared/domain/domain-error";
+import type { ToolChatModel } from "@/shared/application/ai-models";
+import { describeError } from "./api-error";
 
 export function chatResponse(
   input: { message: string; sessionId: string; signal: AbortSignal },
@@ -42,9 +42,8 @@ export function chatResponse(
         if (!committed && traces.length > 0) {
           await services.saveFailedTools?.(traces).catch(() => console.warn("No se pudo persistir el registro de tools."));
         }
-        const message = error instanceof AiError || error instanceof DomainError
-          ? error.message : "No se pudo completar la conversación. Probá de nuevo.";
-        emit({ type: "error", message });
+        const { code, message } = describeError(error, "No se pudo completar la conversación. Probá de nuevo.");
+        emit({ type: "error", code, message });
       } finally {
         if (!disconnect.signal.aborted) controller.close();
       }

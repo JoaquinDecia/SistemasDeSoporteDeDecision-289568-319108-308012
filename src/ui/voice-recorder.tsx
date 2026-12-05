@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { requestJson } from "./request";
 
 const RECORDING_TYPES = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"];
 const MAX_DURATION_MS = 30_000;
@@ -92,11 +93,11 @@ export function VoiceRecorder({ disabled, onActive, onTranscript }: {
         }
         setPhase("transcribing");
         try {
-          const response = await fetch("/api/compras/voz", {
+          const fallback = "No se pudo transcribir el audio. Probá de nuevo.";
+          const result = await requestJson<{ text?: string }>("/api/compras/voz", {
             method: "POST", body: audio, signal: capture.controller.signal,
-          });
-          const result: { text?: string; error?: string } = await response.json();
-          if (!response.ok || !result.text) throw new Error(result.error ?? "No se pudo transcribir el audio.");
+          }, fallback);
+          if (typeof result?.text !== "string" || !result.text.trim()) throw new Error(fallback);
           if (current.current !== capture) return;
           const send = capture.send === true;
           finish();
