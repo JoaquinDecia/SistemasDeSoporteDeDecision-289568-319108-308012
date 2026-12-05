@@ -1,24 +1,50 @@
-export type CartLine = {
+import { DomainError } from "@/shared/domain/domain-error";
+import { calculateTotals, requireAvailability, requireQuantity } from "./checkout";
+
+export type CartLine = Readonly<{
   productId: string;
   name: string;
   unitPrice: string;
   quantity: number;
-};
+}>;
 
 type ProductToAdd = Omit<CartLine, "quantity">;
 
 export class ShoppingCart {
-  constructor(public readonly items: readonly CartLine[]) {}
+  private readonly lines: Map<string, CartLine>;
+
+  constructor(items: readonly CartLine[]) {
+    this.lines = new Map(items.map((item) => [item.productId, item]));
+  }
+
+  get items(): readonly CartLine[] {
+    return Array.from(this.lines.values());
+  }
 
   get total(): string {
-    return "0.00";
+    return calculateTotals(this.items).total;
   }
 
-  add(_product: ProductToAdd, _quantity: number, _available: number): number {
-    return 0;
+  add(product: ProductToAdd, quantity: number, available: number): number {
+    requireQuantity(quantity);
+    const nextQuantity = (this.lines.get(product.productId)?.quantity ?? 0) + quantity;
+    this.writeLine(product, nextQuantity, available);
+    return nextQuantity;
   }
 
-  setQuantity(_productId: string, _quantity: number, _available: number): void {}
+  setQuantity(productId: string, quantity: number, available: number): void {
+    const product = this.lines.get(productId);
+    if (!product) throw new DomainError("PRODUCTO_FUERA_DEL_CARRITO", "El producto no está en el carrito.");
+    this.writeLine(product, quantity, available);
+  }
 
-  remove(_productId: string): void {}
+  remove(productId: string): void {
+    this.lines.delete(productId);
+  }
+
+  private writeLine(product: ProductToAdd, quantity: number, available: number): void {
+    requireQuantity(quantity);
+    requireAvailability(quantity, available);
+    this.lines.set(product.productId, { ...product, quantity });
+  }
 }

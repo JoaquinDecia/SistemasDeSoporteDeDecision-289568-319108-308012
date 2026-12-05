@@ -1,16 +1,14 @@
 import { createHash } from "node:crypto";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { prices, products } from "@/modules/catalogo/infrastructure/db/schema";
-import { EMPTY_CART, type Cart, type Checkout } from "@/modules/ventas/application/checkout";
-import { calculateTotals, planStockDeduction, requireAvailability, requireQuantity } from "@/modules/ventas/domain/checkout";
+import { EMPTY_CART, type Cart, type CartChange, type Checkout } from "@/modules/ventas/application/checkout";
+import { ShoppingCart, type CartLine } from "@/modules/ventas/domain/cart";
+import { calculateTotals, planStockDeduction } from "@/modules/ventas/domain/checkout";
 import { DomainError } from "@/shared/domain/domain-error";
 import type { Database, DatabaseTransaction } from "@/shared/infrastructure/db/client";
 import { cartItems, carts, inventory, orderItems, orders, productAvailability, warehouses } from "./schema";
 
-type SaleLine = {
-  productId: string; sku: string; name: string; unitPrice: string;
-  quantity: number; currency: string; active: boolean;
-};
+type SaleLine = CartLine & { sku: string; currency: string; active: boolean };
 
 export class PostgresCheckout implements Checkout {
   constructor(private readonly db: Database | DatabaseTransaction) {}
@@ -21,27 +19,47 @@ export class PostgresCheckout implements Checkout {
     return summarizeCart(cart.id, await readLines(this.db, cart.id));
   }
 
-  async add(sessionId: string, productId: string, quantity: number): Promise<Cart> {
-    requireQuantity(quantity);
+  add(sessionId: string, productId: string, quantity: number): Promise<Cart> {
+    return this.change(sessionId, { action: "add", productId, quantity });
+  }
+
+  async change(sessionId: string, change: CartChange): Promise<Cart> {
     return this.db.transaction(async (tx) => {
-      await tx.insert(carts).values({ sessionId }).onConflictDoNothing();
+      if (change.action === "add") await tx.insert(carts).values({ sessionId }).onConflictDoNothing();
       const cartId = await lockCart(tx, sessionId);
+      if (!cartId && change.action === "remove") return EMPTY_CART;
+      if (!cartId && change.action === "setQuantity") throw new DomainError("CARRITO_VACIO", "El carrito está vacío.");
       if (!cartId) throw new DomainError("CARRITO_CAMBIO", "El carrito cambió. Volvé a intentar.");
 
-      const [available] = await tx.select({ count: productAvailability.availableQty })
-        .from(products)
-        .innerJoin(prices, eq(prices.productId, products.id))
-        .innerJoin(productAvailability, eq(productAvailability.productId, products.id))
-        .where(and(eq(products.id, productId), eq(products.active, true)));
-      if (!available) throw new DomainError("PRODUCTO_NO_DISPONIBLE", "El producto ya no está disponible.");
+      const { productId } = change;
+      const cart = new ShoppingCart(await readLines(tx, cartId));
+      if (change.action === "remove") {
+        cart.remove(productId);
+      } else {
+        const [product] = await tx.select({
+          productId: products.id,
+          name: products.name,
+          unitPrice: prices.currentPrice,
+          available: productAvailability.availableQty,
+        }).from(products)
+          .innerJoin(prices, eq(prices.productId, products.id))
+          .innerJoin(productAvailability, eq(productAvailability.productId, products.id))
+          .where(and(eq(products.id, productId), eq(products.active, true)));
+        if (!product) throw new DomainError("PRODUCTO_NO_DISPONIBLE", "El producto ya no está disponible.");
 
-      const [current] = await tx.select({ quantity: cartItems.quantity }).from(cartItems)
-        .where(and(eq(cartItems.cartId, cartId), eq(cartItems.productId, productId)));
-      const nextQuantity = (current?.quantity ?? 0) + quantity;
-      requireAvailability(nextQuantity, available.count);
+        const { available, ...line } = product;
+        if (change.action === "add") cart.add(line, change.quantity, available);
+        else cart.setQuantity(productId, change.quantity, available);
+      }
 
-      await tx.insert(cartItems).values({ cartId, productId, quantity: nextQuantity })
-        .onConflictDoUpdate({ target: [cartItems.cartId, cartItems.productId], set: { quantity: nextQuantity } });
+      const updated = cart.items.find((item) => item.productId === productId);
+      if (updated) {
+        const { quantity } = updated;
+        await tx.insert(cartItems).values({ cartId, productId, quantity })
+          .onConflictDoUpdate({ target: [cartItems.cartId, cartItems.productId], set: { quantity } });
+      } else {
+        await tx.delete(cartItems).where(and(eq(cartItems.cartId, cartId), eq(cartItems.productId, productId)));
+      }
       return summarizeCart(cartId, await readLines(tx, cartId));
     });
   }
@@ -115,7 +133,7 @@ function summarizeCart(cartId: string, lines: SaleLine[]): Cart {
   if (lines.length === 0) return EMPTY_CART;
   const token = createHash("sha256").update(JSON.stringify([cartId, lines])).digest("hex");
   return {
-    token, total: calculateTotals(lines).total, currency: lines[0].currency,
+    token, total: new ShoppingCart(lines).total, currency: lines[0].currency,
     items: lines.map(({ productId, name, unitPrice, quantity }) => ({ productId, name, unitPrice, quantity })),
   };
 }
