@@ -63,10 +63,12 @@ describe("recorrido de compra con el modelo simulado", () => {
       expect(await tx.select().from(orders).where(eq(orders.sessionId, sessionId))).toHaveLength(0);
       expect(cart.token).toEqual(expect.any(String));
 
-      const order = await checkout.confirm(sessionId, cart.token!);
-      expect(order).toEqual({ number: expect.stringMatching(/^ORD-\d{6,}$/), total: "19.98", currency: "USD" });
+      const order = await checkout.confirm(sessionId, cart.token!, "delivery");
+      expect(order).toEqual({
+        number: expect.stringMatching(/^ORD-\d{6,}$/), total: "19.98", currency: "USD", deliveryMode: "delivery",
+      });
       expect(await checkout.read(sessionId)).toMatchObject({ items: [], token: null });
-      await expect(checkout.confirm(sessionId, cart.token!)).rejects.toMatchObject({ code: "CARRITO_VACIO" });
+      await expect(checkout.confirm(sessionId, cart.token!, "delivery")).rejects.toMatchObject({ code: "CARRITO_VACIO" });
 
       const [saved] = await tx.select({ total: orders.total, subtotal: orderItems.subtotal })
         .from(orders).innerJoin(orderItems, eq(orderItems.orderId, orders.id))
@@ -84,7 +86,7 @@ describe("recorrido de compra con el modelo simulado", () => {
       const cart = await checkout.add(sessionId, "M1-DEMO", 2);
       await tx.update(inventory).set({ onHandQty: 3 }).where(eq(inventory.productId, "M1-DEMO"));
 
-      await expect(checkout.confirm(sessionId, cart.token!)).rejects.toMatchObject({ code: "STOCK_INSUFICIENTE" });
+      await expect(checkout.confirm(sessionId, cart.token!, "delivery")).rejects.toMatchObject({ code: "STOCK_INSUFICIENTE" });
       expect(await checkout.read(sessionId)).toEqual(cart);
       expect(await tx.select().from(orders).where(eq(orders.sessionId, sessionId))).toHaveLength(0);
     });

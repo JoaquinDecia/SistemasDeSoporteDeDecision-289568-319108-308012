@@ -6,7 +6,7 @@ import type { ChatMessage } from "@/shared/application/ai-models";
 import { readChatStream } from "./chat-stream";
 import type { CatalogDetail, CatalogOptions } from "@/modules/catalogo/application/browse-catalog";
 import type { CatalogProduct } from "@/modules/catalogo/application/search-products";
-import { EMPTY_CART, type Cart, type CartChange, type ConfirmedOrder } from "@/modules/ventas/application/checkout";
+import { DELIVERY_MODES, EMPTY_CART, type Cart, type CartChange, type ConfirmedOrder, type DeliveryMode } from "@/modules/ventas/application/checkout";
 
 type CatalogResult = { products: CatalogProduct[]; cart: Cart; options: CatalogOptions; history: ChatMessage[] };
 
@@ -39,6 +39,12 @@ const views = {
   orders: "Órdenes",
 };
 
+const recipient = "Cliente de demostración";
+const deliveryLabels: Record<DeliveryMode, string> = {
+  delivery: "Envío simulado",
+  pickup: "Retiro simulado",
+};
+
 function ComparisonTable({ products }: { products: CatalogDetail[] }) {
   const fields = [...new Set(products.flatMap((product) => product.specs.map(({ name }) => name)))];
   return <div className="chat-table">
@@ -69,6 +75,8 @@ export function Shopping() {
   const [detail, setDetail] = useState<CatalogDetail>();
   const [products, setProducts] = useState<CatalogProduct[]>([]);
   const [cart, setCart] = useState<Cart>(EMPTY_CART);
+  const [checkoutReview, setCheckoutReview] = useState<{ token: string; deliveryMode: DeliveryMode }>();
+  const review = checkoutReview?.token === cart.token ? checkoutReview : undefined;
   const [order, setOrder] = useState<ConfirmedOrder>();
   const [busy, setBusy] = useState<"search" | "chat" | "cart" | "confirm" | null>("search");
   const [message, setMessage] = useState("");
@@ -187,19 +195,35 @@ export function Shopping() {
     }
   }
 
-  async function confirm() {
+  function reviewCheckout(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     if (!cart.token || busy) return;
+    const selection = new FormData(event.currentTarget).get("deliveryMode");
+    const deliveryMode = DELIVERY_MODES.find((mode) => mode === selection);
+    if (!deliveryMode) return;
+    setError("");
+    setCheckoutReview({ token: cart.token, deliveryMode });
+  }
+
+  async function confirm() {
+    if (!review || busy) return;
     setBusy("confirm");
     setError("");
     try {
-      const result = await post<{ order: ConfirmedOrder }>({ action: "confirm", cartToken: cart.token });
+      const result = await post<{ order: ConfirmedOrder }>({
+        action: "confirm", cartToken: review.token, deliveryMode: review.deliveryMode,
+      });
       setOrder(result.order);
       setView("orders");
       setCart(EMPTY_CART);
+      setCheckoutReview(undefined);
       setCartNotice("");
       setStatus("");
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "No se pudo confirmar la compra.");
+      setCheckoutReview(undefined);
+      const current = await request<CatalogResult>("/api/compras").catch(() => undefined);
+      if (current) setCart(current.cart);
     } finally {
       setBusy(null);
     }
@@ -267,7 +291,7 @@ export function Shopping() {
         </section>
         {(view === "cart" || view === "checkout") && (
           <section className="receipt" aria-labelledby="cart-title">
-            <h2 id="cart-title">{views[view]}</h2>
+            <h2 id="cart-title">{view === "checkout" && review ? "Revisá tu compra" : views[view]}</h2>
             {cart.items.length ? <>
               <ul className="cart-list">
                 {cart.items.map((item) => <li key={item.productId}>
@@ -293,18 +317,44 @@ export function Shopping() {
                 </li>)}
               </ul>
               <p className="cart-total"><span>Total</span><strong>{money(cart.total, cart.currency)}</strong></p>
-              {view === "cart" ?
-                <button type="button" onClick={() => setView("checkout")}>Ir al checkout</button> :
-                <button type="button" onClick={confirm} disabled={Boolean(busy)}>
-                  {busy === "confirm" ? "Confirmando." : "Confirmar compra"}
-                </button>}
+              {view === "cart" ? (
+                <button type="button" onClick={() => { setCheckoutReview(undefined); setView("checkout"); }}>
+                  Ir al checkout
+                </button>
+              ) : review ? (
+                <div className="checkout-details">
+                  <dl>
+                    <div><dt>Destinatario</dt><dd>{recipient}</dd></div>
+                    <div><dt>Entrega</dt><dd>{deliveryLabels[review.deliveryMode]}</dd></div>
+                  </dl>
+                  <div className="checkout-actions">
+                    <button type="button" onClick={() => setCheckoutReview(undefined)} disabled={Boolean(busy)}>
+                      Editar entrega
+                    </button>
+                    <button type="button" onClick={confirm} disabled={Boolean(busy)}>
+                      {busy === "confirm" ? "Confirmando…" : "Confirmar compra"}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <form className="checkout-details" onSubmit={reviewCheckout}>
+                  <label>Destinatario ficticio<input value={recipient} readOnly /></label>
+                  <label>Modalidad de entrega
+                    <select name="deliveryMode" defaultValue={checkoutReview?.deliveryMode ?? ""} required disabled={Boolean(busy)}>
+                      <option value="" disabled>Elegí una modalidad</option>
+                      {DELIVERY_MODES.map((mode) => <option key={mode} value={mode}>{deliveryLabels[mode]}</option>)}
+                    </select>
+                  </label>
+                  <button type="submit" disabled={Boolean(busy)}>Revisar compra</button>
+                </form>
+              )}
             </> : <p className="muted">Tu carrito está vacío.</p>}
           </section>
         )}
         {view === "orders" && <section className="receipt" aria-labelledby="orders-title">
           <h2 id="orders-title">Órdenes</h2>
           {order ? <p className="notice" role="status">
-            Orden <strong>{order.number}</strong> confirmada por {money(order.total, order.currency)}.
+            Orden <strong>{order.number}</strong> confirmada por {money(order.total, order.currency)}. {deliveryLabels[order.deliveryMode]}.
           </p> : <p className="muted">Todavía no hay una orden confirmada en esta visita.</p>}
         </section>}
         <aside className="purchase-panel">

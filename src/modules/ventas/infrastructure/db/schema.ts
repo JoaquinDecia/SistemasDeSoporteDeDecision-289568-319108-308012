@@ -16,6 +16,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { products } from "@/modules/catalogo/infrastructure/db/schema";
+import { DELIVERY_MODES } from "@/modules/ventas/application/checkout";
 import { sessions } from "@/shared/infrastructure/db/sessions.schema";
 
 export const warehouses = pgTable("warehouses", {
@@ -106,9 +107,14 @@ export const orders = pgTable(
     status: text("status").notNull().default("confirmed"),
     currency: char("currency", { length: 3 }).notNull(),
     total: numeric("total", { precision: 10, scale: 2 }).notNull(),
+    deliveryMode: text("delivery_mode", { enum: DELIVERY_MODES }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("orders_session_idx").on(t.sessionId, t.createdAt), check("orders_total_non_negative", sql`${t.total} >= 0`)],
+  (t) => [
+    index("orders_session_idx").on(t.sessionId, t.createdAt),
+    check("orders_total_non_negative", sql`${t.total} >= 0`),
+    check("orders_delivery_mode_valid", sql`${t.deliveryMode} IN ('delivery', 'pickup')`),
+  ],
 );
 
 // Copia de los datos del producto al confirmar + referencia (decisión 40).
