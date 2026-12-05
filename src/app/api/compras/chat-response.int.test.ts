@@ -95,7 +95,7 @@ describe("streaming e historial de tienda", () => {
     }));
     const event = JSON.parse((await response.text()).trim().split("\n").at(-1)!);
 
-    expect(event).toMatchObject({ type: "error", message: expect.stringMatching(/no hay stock/i) });
+    expect(event).toMatchObject({ type: "error", code: "STOCK_INSUFICIENTE", message: expect.stringMatching(/no hay stock/i) });
     expect(await checkout.read(id)).toEqual(cart);
   });
 
@@ -118,7 +118,7 @@ describe("streaming e historial de tienda", () => {
     const response = await POST(new NextRequest(url, { method: "POST", headers: { cookie, "content-type": "application/json" },
       body: JSON.stringify({ action: "chat", message: "Agregá un monitor" }) }));
     const event = JSON.parse((await response.text()).trim().split("\n").at(-1)!);
-    expect(event).toMatchObject({ type: "error", message: expect.stringContaining("cuota") });
+    expect(event).toMatchObject({ type: "error", code: "IA_CUOTA", message: expect.stringContaining("cuota") });
     const store = await GET(new NextRequest(url, { headers: { cookie } }));
     expect(await store.json()).toMatchObject({ cart: EMPTY_CART, history: [] });
   });
