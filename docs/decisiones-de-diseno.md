@@ -51,6 +51,7 @@ Cada decisión se tomó eligiendo entre tres alternativas, comparadas por mérit
 | 41 | Persistencia | Claves del catálogo: ids del dataset | Vigente |
 | 42 | CI | Workflow para PR hacia `main` y job limitado al `develop` del repositorio | Vigente |
 | 43 | Checkout | Destinatario ficticio y modalidad de entrega simulada | Vigente |
+| 44 | Justificación bilingüe | Interpretación con Gemini y coincidencia con el catálogo | Vigente |
 
 ---
 
@@ -709,3 +710,19 @@ Cada decisión se tomó eligiendo entre tres alternativas, comparadas por mérit
 **Justificación.** Los valores del formulario son datos de prueba. El resumen permite revisar el importe y la modalidad antes de registrar la orden.
 
 **Trade-offs.** La modalidad es informativa. El cálculo de disponibilidad y el orden de descuento por depósito se rigen por las decisiones 13 y 14.
+
+## 44. Justificación de recomendaciones en español
+
+**Problema.** Los usuarios describen sus necesidades en español y el catálogo expresa los usos recomendados en inglés (RF-04, RF-18).
+
+**Alternativas.**
+
+- *Normalizar la necesidad con Gemini*: reutiliza la interpretación estructurada y comprueba la frase contra los usos de cada producto. Depende de que el modelo elija una formulación compatible.
+- *Glosario bilingüe*: ofrece resultados deterministas y auditables. Requiere mantener traducciones y sinónimos del catálogo.
+- *Pedir a Gemini que elija entre los usos de cada candidato*: admite más paráfrasis. Agrega una llamada y requiere comprobar la selección contra los datos del candidato.
+
+**Decisión.** Conservar la necesidad original y pedir a Gemini su forma en inglés en la interpretación estructurada. Afirmar un uso recomendado cuando alguna de las dos formas coincide, tras normalizar mayúsculas y puntuación, con un valor de `recommended_for` del producto. Ante la falta de coincidencia, expresar la incertidumbre en español.
+
+**Justificación.** Reutiliza la llamada actual y conserva el catálogo como fuente de evidencia. La traducción describe la necesidad del usuario.
+
+**Trade-offs.** Una traducción correcta puede usar un sinónimo ausente del catálogo. En ese caso, la tarjeta conserva la advertencia de falta de respaldo.

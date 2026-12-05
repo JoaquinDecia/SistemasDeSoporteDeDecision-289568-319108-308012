@@ -19,7 +19,7 @@
 
 ## Cierre de milestone
 
-Al completar todas las issues de un milestone se abre un PR de `develop` a `main`: uno por milestone, cinco en total (M1 a M5). Ese PR requiere la aprobación de otro integrante. El workflow se activa para los PR hacia `main`. El job de calidad ejecuta los controles únicamente cuando el origen es `develop` de este repositorio y deja el resultado visible en el PR. Los demás PR hacia `main` muestran el job omitido.
+Al completar todas las issues de un milestone se abre un PR de `develop` a `main`: uno por milestone, cinco en total (M1 a M5). Antes de fusionar, otro integrante debe registrar una revisión aprobada en GitHub. El workflow se activa para los PR hacia `main`. El job de calidad ejecuta los controles únicamente cuando el origen es `develop` de este repositorio y deja el resultado visible en el PR. Los demás PR hacia `main` muestran el job omitido.
 
 ## Commits
 
