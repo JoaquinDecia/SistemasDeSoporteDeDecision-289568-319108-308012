@@ -103,6 +103,7 @@ export async function POST(request: NextRequest) {
         alternatives: (id, maxPrice) => browsing.alternatives(id, maxPrice),
       },
       conversations: new PostgresConversations(db),
+      readCart: () => new PostgresCheckout(db).read(session.id),
       saveTurn: (turn, traces) => db.transaction((tx) => saveShoppingTurn(
         session.id, message, turn, new PostgresCheckout(tx), new PostgresConversations(tx), traces,
       )),
