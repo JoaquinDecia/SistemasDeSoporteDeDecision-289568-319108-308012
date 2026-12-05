@@ -131,6 +131,41 @@ describe("comparación de productos", () => {
     expect(search).not.toHaveBeenCalled();
     expect(exact).not.toHaveBeenCalled();
   });
+
+  it("recupera los IDs de la comparación anterior y responde cuál tiene más stock", async () => {
+    const ids = ["MN-MON-1111", "MN-MON-2222"];
+    const products = [
+      { id: ids[0], name: "Monitor Uno", currentPrice: "199.00", available: 4 },
+      { id: ids[1], name: "Monitor Dos", currentPrice: "189.00", available: 1 },
+    ].map((product) => ({ ...product, currency: "USD", brand: "Marca", category: "Monitors",
+      description: "Monitor IPS", recommendedFor: [], specs: [] }));
+    const detail = vi.fn(async (id: string) => products.find((product) => product.id === id) ?? null);
+    const emit = vi.fn();
+    const model: ToolChatModel = {
+      async chat() { throw new Error("No se esperaba texto libre"); },
+      async structuredChat(call) {
+        if (Object.keys(call.tools).length === 0) return call.output.parse({
+          tipoProducto: null, uso: null, presupuestoMaximo: null, faltantes: [],
+        });
+        expect(call.tools.comparar_productos.required?.()).toBe(true);
+        await call.tools.comparar_productos.execute({ productoIds: ids });
+        return call.output.parse({ faltaTipoDeProducto: false });
+      },
+    };
+
+    const turn = await prepareShoppingChat("De esos dos, ¿cuál tiene más stock?", model, { search: async () => [], detail }, {
+      history: [
+        { role: "user", content: `Compará ${ids.join(" y ")} por precio.` },
+        { role: "assistant", content: "Monitor Dos es la opción disponible más económica." },
+      ],
+      emit,
+      signal: new AbortController().signal,
+    });
+
+    expect(detail.mock.calls).toEqual(ids.map((id) => [id]));
+    expect(emit).toHaveBeenCalledWith({ type: "comparison", products });
+    expect(turn.reply).toContain("Monitor Uno tiene más stock");
+  });
 });
 
 describe("herramientas de lectura", () => {

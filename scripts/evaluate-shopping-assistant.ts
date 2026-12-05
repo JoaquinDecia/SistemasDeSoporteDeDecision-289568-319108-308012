@@ -1,12 +1,24 @@
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
 import { PostgresCatalogBrowse } from "@/modules/catalogo/infrastructure/db/catalog-browse";
 import { PostgresCatalogSearch } from "@/modules/catalogo/infrastructure/db/catalog-search";
 import { AiError } from "@/shared/application/ai-models";
 import { GeminiModel } from "@/shared/infrastructure/ai/gemini";
 import { closeDb, getDb } from "@/shared/infrastructure/db/client";
 import { evaluateShoppingCase, evaluationCases } from "./shopping-evaluation";
+
+const REQUEST_INTERVAL_MS = 4_500;
+let nextRequestAt = 0;
+
+const fetchForEvaluation: typeof fetch = async (input, init) => {
+  const now = performance.now();
+  const start = Math.max(now, nextRequestAt);
+  nextRequestAt = start + REQUEST_INTERVAL_MS;
+  if (start > now) await wait(start - now, undefined, { signal: init?.signal ?? undefined });
+  return fetch(input, init);
+};
 
 async function evaluate() {
   if (existsSync(".env")) process.loadEnvFile(".env");
@@ -23,7 +35,7 @@ async function evaluate() {
   }
 
   const db = getDb();
-  const model = new GeminiModel();
+  const model = new GeminiModel(undefined, fetchForEvaluation);
   const browse = new PostgresCatalogBrowse(db);
   const search = new PostgresCatalogSearch(db, model, "hybrid");
   const results = [];
