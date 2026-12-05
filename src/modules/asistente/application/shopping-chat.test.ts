@@ -45,7 +45,7 @@ describe("casos límite del asistente", () => {
     expect(turn.reply).toContain("¿Cuál buscás?");
     expect(turn.reply).toContain("SKU-1 (P-1)");
     expect(turn.reply).toContain("SKU-2 (P-2)");
-    expect(turn.addition).toBeUndefined();
+    expect(turn.change).toBeUndefined();
     expect(search).not.toHaveBeenCalled();
   });
 
@@ -220,7 +220,7 @@ describe("interpretación de la consulta", () => {
 
     expect(turn.reply).toMatch(/qué tipo de producto/i);
     expect(search).not.toHaveBeenCalled();
-    expect(turn.addition).toBeUndefined();
+    expect(turn.change).toBeUndefined();
   });
 
   it("busca sin preguntar presupuesto ni uso si el producto ya está claro", async () => {

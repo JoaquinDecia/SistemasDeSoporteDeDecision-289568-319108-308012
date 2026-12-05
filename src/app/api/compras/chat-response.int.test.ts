@@ -103,7 +103,9 @@ describe("streaming e historial de tienda", () => {
     const id = await session();
     const [product] = await new PostgresCatalogSearch(getDb()).search({ text: "monitor" });
     const model = new FakeAiModel(undefined, undefined, async (tools) => {
-      if (!tools.buscar_productos) return { tipoProducto: "monitor", uso: null, presupuestoMaximo: null, faltantes: [] };
+      if (!tools.buscar_productos) return {
+        tipoProducto: "monitor", uso: null, presupuestoMaximo: null, faltantes: [], accionCarrito: "agregar",
+      };
       await tools.buscar_productos.execute({ texto: "monitor", precioMaximo: null });
       expect(await tools.agregar_al_carrito.execute({ productoId: product.id, cantidad: 1 }))
         .toEqual({ aceptado: true });
@@ -188,7 +190,9 @@ describe("streaming e historial de tienda", () => {
     const [product] = await new PostgresCatalogSearch(getDb()).search({ text: "monitor" });
     expect(product).toBeDefined();
     const model = new FakeAiModel(undefined, undefined, async (tools) => {
-      if (!tools.buscar_productos) return { tipoProducto: "monitor", uso: null, presupuestoMaximo: null, faltantes: [] };
+      if (!tools.buscar_productos) return {
+        tipoProducto: "monitor", uso: null, presupuestoMaximo: null, faltantes: [], accionCarrito: "agregar",
+      };
       await tools.buscar_productos.execute({ texto: "monitor", precioMaximo: null });
       expect(await tools.agregar_al_carrito.execute({ productoId: product.id, cantidad: 1 }))
         .toEqual({ aceptado: true });

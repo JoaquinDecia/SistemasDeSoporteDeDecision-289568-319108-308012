@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { CatalogBrowse, CatalogDetail } from "@/modules/catalogo/application/browse-catalog";
 import type { CatalogProduct, CatalogSearch } from "@/modules/catalogo/application/search-products";
-import type { Checkout } from "@/modules/ventas/application/checkout";
+import type { Cart, CartChange, Checkout } from "@/modules/ventas/application/checkout";
 import type { ChatMessage, ToolChatModel } from "@/shared/application/ai-models";
 import { HISTORY_WINDOW, type ChatEvent, type Conversations, type ProductCard } from "./conversation";
 
@@ -33,6 +33,7 @@ const needSchema = z.object({
   faltantes: z.array(z.enum(["tipoProducto", "uso", "presupuesto"])).max(3),
   referenciaExacta: z.string().trim().min(1).max(160).nullable().optional(),
   fueraDeAlcance: z.boolean().optional(),
+  accionCarrito: z.enum(["ver", "agregar", "cambiar", "quitar"]).nullable().optional(),
 });
 
 const followUp = {
@@ -85,24 +86,106 @@ function comparisonReply(products: CatalogDetail[]): string {
     : "Hay un empate en el menor precio entre las opciones disponibles. Mirá la tabla para elegir por especificaciones.";
 }
 
-export type ShoppingTurn = { reply: string; addition?: z.infer<typeof addInput> };
+export type ShoppingTurn = { reply: string; change?: CartChange };
+
+type ShoppingChatOptions = {
+  history: ChatMessage[];
+  emit(event: ChatEvent): void;
+  recordTool?(trace: ToolTrace): void;
+  readCart?(): Promise<Cart>;
+  signal: AbortSignal;
+};
+
+async function prepareCartTurn(
+  operation: "ver" | "cambiar" | "quitar",
+  messages: ChatMessage[],
+  model: ToolChatModel,
+  options?: ShoppingChatOptions,
+): Promise<ShoppingTurn> {
+  if (!options?.readCart) return { reply: "No pude consultar tu carrito. Probá de nuevo." };
+  const readCart = options.readCart;
+
+  const outcome: { cart?: Cart; change?: CartChange } = {};
+  function stage(change: CartChange) {
+    if (!outcome.cart?.items.some(({ productId }) => productId === change.productId)) {
+      return { aceptado: false, motivo: "Elegí un producto que esté en el carrito." };
+    }
+    if (outcome.change) return { aceptado: false, motivo: "Ya hay un cambio previsto para este mensaje." };
+    outcome.change = change;
+    return { aceptado: true };
+  }
+
+  await model.structuredChat({
+    system: [
+      "Gestioná el carrito del usuario. Llamá primero a ver_carrito para obtener los datos reales.",
+      "Si hay una herramienta de edición disponible, usala solo con el ID de un producto del carrito claramente identificado por el usuario.",
+      "Si hay varios candidatos o no se indicó la nueva cantidad, no edites el carrito.",
+      "Al terminar devolvé únicamente la interpretación estructurada solicitada.",
+    ].join(" "),
+    messages,
+    stream: true,
+    signal: options.signal,
+    output: toolOutput,
+    tools: traceTools({
+      ver_carrito: {
+        description: "Lee los productos, cantidades, precios y total del carrito actual.",
+        inputSchema: z.object({}),
+        async execute(input) {
+          z.object({}).parse(input);
+          const { items, total, currency } = outcome.cart ??= await readCart();
+          return { items, total, currency };
+        },
+      },
+      ...(operation === "cambiar" ? { cambiar_cantidad_carrito: {
+        description: "Solicita reemplazar la cantidad de un producto del carrito por una cantidad positiva.",
+        inputSchema: addInput,
+        after: "ver_carrito",
+        async execute(input: unknown) {
+          const { productoId, cantidad } = addInput.parse(input);
+          return stage({ action: "setQuantity", productId: productoId, quantity: cantidad });
+        },
+      } } : {}),
+      ...(operation === "quitar" ? { quitar_del_carrito: {
+        description: "Solicita quitar todas las unidades de un producto del carrito.",
+        inputSchema: detailInput,
+        after: "ver_carrito",
+        async execute(input: unknown) {
+          return stage({ action: "remove", productId: detailInput.parse(input).productoId });
+        },
+      } } : {}),
+    }, options.recordTool),
+  });
+
+  options.signal.throwIfAborted();
+  if (outcome.change) {
+    return {
+      change: outcome.change,
+      reply: outcome.change.action === "remove" ? "Quité el producto del carrito." : "Actualicé la cantidad en el carrito.",
+    };
+  }
+  if (!outcome.cart) return { reply: "No pude consultar tu carrito. Probá de nuevo." };
+  const { items, total, currency } = outcome.cart;
+  if (items.length === 0) return { reply: "Tu carrito está vacío." };
+  if (operation !== "ver") {
+    return { reply: operation === "cambiar"
+      ? "Indicame qué producto del carrito querés cambiar y cuántas unidades querés dejar."
+      : "Indicame qué producto del carrito querés quitar." };
+  }
+  return { reply: "En tu carrito tenés " + items.map(({ quantity, name }) => quantity + " × " + name).join(", ") +
+    ". Total: " + currency + " " + total + "." };
+}
 
 export async function prepareShoppingChat(
   message: string,
   model: ToolChatModel,
   catalog: AssistantCatalog,
-  options?: {
-    history: ChatMessage[];
-    emit(event: ChatEvent): void;
-    recordTool?(trace: ToolTrace): void;
-    signal: AbortSignal;
-  },
+  options?: ShoppingChatOptions,
 ): Promise<ShoppingTurn> {
   const outcome: {
     products?: ProductCard[];
     comparison?: CatalogDetail[];
     incompleteComparison?: boolean;
-    addition?: z.infer<typeof addInput>;
+    change?: CartChange;
   } = {};
   const messages: ChatMessage[] = [...(options?.history.slice(-HISTORY_WINDOW) ?? []), { role: "user", content: message }];
   const need = await model.structuredChat({
@@ -113,6 +196,7 @@ export async function prepareShoppingChat(
       "ReferenciaExacta es un SKU, ID o nombre completo escrito por el usuario de un único modelo que busca explícitamente; no traduzcas ni inventes el nombre. Para una categoría general o comparación entre varios, devolvé null.",
       "Indicá en faltantes solo los datos imprescindibles para responder a una consulta de compra, no los opcionales.",
       "Un producto claro no requiere presupuesto ni uso por defecto. Si no se indicó presupuesto máximo en USD, devolvé null.",
+      "AccionCarrito es ver, agregar, cambiar o quitar solo si el último mensaje pide explícitamente esa acción sobre el carrito. Una consulta de productos o un pedido de confirmar la compra no es una acción del carrito. En esos casos devolvé null.",
     ].join(" "),
     messages,
     tools: {},
@@ -122,6 +206,9 @@ export async function prepareShoppingChat(
   options?.signal.throwIfAborted();
   if (need.fueraDeAlcance) {
     return { reply: "Solo puedo ayudarte con productos, disponibilidad y compras en MercaNova." };
+  }
+  if (need.accionCarrito && need.accionCarrito !== "agregar") {
+    return prepareCartTurn(need.accionCarrito, messages, model, options);
   }
   const exact = need.referenciaExacta && catalog.exact ? await catalog.exact(need.referenciaExacta) : undefined;
   if (exact === null) {
@@ -218,26 +305,26 @@ export async function prepareShoppingChat(
           return details;
         },
       } } : {}),
-      agregar_al_carrito: {
+      ...(need.accionCarrito === "agregar" ? { agregar_al_carrito: {
         description: "Solicita agregar al carrito un producto encontrado si el usuario lo pidió.",
         inputSchema: addInput,
         after: "buscar_productos",
-        async execute(input) {
-          const addition = addInput.parse(input);
-          if (!outcome.products?.some(({ id }) => id === addition.productoId)) {
+        async execute(input: unknown) {
+          const { productoId, cantidad } = addInput.parse(input);
+          if (!outcome.products?.some(({ id }) => id === productoId)) {
             return { aceptado: false, motivo: "Seleccioná un producto devuelto por la búsqueda." };
           }
-          outcome.addition ??= addition;
+          outcome.change ??= { action: "add", productId: productoId, quantity: cantidad };
           return { aceptado: true };
         },
-      },
+      } } : {}),
     }, options?.recordTool),
   });
 
   options?.signal.throwIfAborted();
 
   let reply = "No pude buscar ese producto. Probá de nuevo con su nombre.";
-  if (outcome.addition) {
+  if (outcome.change) {
     reply = "Agregué el producto al carrito. Podés revisar el importe y confirmar la compra.";
   } else if (outcome.comparison) {
     reply = comparisonReply(outcome.comparison);
@@ -247,19 +334,19 @@ export async function prepareShoppingChat(
       ? "Estos son los productos que encontré: " + outcome.products.map(({ name, id }) => name + " (" + id + ")").join(", ") + "."
       : "No encontré productos disponibles con esos filtros.";
   }
-  return { reply, addition: outcome.addition };
+  return { reply, change: outcome.change };
 }
 
 export async function saveShoppingTurn(
   sessionId: string,
   message: string,
-  { reply, addition }: ShoppingTurn,
-  checkout: Pick<Checkout, "add" | "read">,
+  { reply, change }: ShoppingTurn,
+  checkout: Pick<Checkout, "change" | "read">,
   conversations: Pick<Conversations, "append">,
   traces: ToolTrace[] = [],
 ) {
-  const cart = addition
-    ? await checkout.add(sessionId, addition.productoId, addition.cantidad)
+  const cart = change
+    ? await checkout.change(sessionId, change)
     : await checkout.read(sessionId);
   await conversations.append(sessionId, message, reply, traces);
   return cart;
