@@ -89,13 +89,17 @@ h2 { margin-bottom: 1rem; line-height: 1.2; font-size: 1.3rem; letter-spacing: -
 }
 .product-list small { display: block; color: var(--muted); }
 .product-list li > span, .cart-total strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.product-purchase { display: grid; justify-items: end; align-content: start; gap: 0.4rem; white-space: nowrap; }
 
 .purchase-panel { display: grid; gap: 1.25rem; padding: 1.25rem; border-radius: 0.75rem; background: var(--panel); }
 .chat-form { display: grid; gap: 0.55rem; }
 .chat-form button { justify-self: start; }
 .receipt { padding: 1rem; border: 1px solid var(--line); border-radius: 0.55rem; background: #fff; }
-.cart-list li { padding-block: 0.45rem; border-bottom: 1px solid var(--line); }
-.cart-list li > span:last-child { white-space: nowrap; }
+.cart-list li { flex-wrap: wrap; align-items: center; padding-block: 0.65rem; border-bottom: 1px solid var(--line); }
+.cart-list small { display: block; color: var(--muted); }
+.cart-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 0.5rem; }
+.cart-controls label { width: 5rem; }
+.cart-notice { margin-bottom: 1rem; }
 .cart-total { margin-block: 0.75rem; }
 .notice, .error { margin-top: 0.7rem; font-size: 0.9rem; }
 .error { margin: 0; color: #8a153f; }

@@ -2,9 +2,11 @@ import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import type { CatalogProduct } from "@/modules/catalogo/application/search-products";
+import type { Cart, CartChange } from "@/modules/ventas/application/checkout";
 import { closeDb, getDb } from "@/shared/infrastructure/db/client";
 import { sessions } from "@/shared/infrastructure/db/sessions.schema";
-import { GET } from "./route";
+import { GET, POST } from "./route";
 
 const cookieName = "mercanova_session";
 const createdIds: string[] = [];
@@ -17,6 +19,14 @@ async function visit(sessionId?: string) {
   const cookieId = response.cookies.get(cookieName)?.value;
   if (cookieId) createdIds.push(cookieId);
   return { response, cookieId };
+}
+
+function changeCart(sessionId: string, change: CartChange) {
+  return POST(new NextRequest("https://localhost/api/compras", {
+    method: "POST",
+    headers: { cookie: cookieName + "=" + sessionId, "content-type": "application/json" },
+    body: JSON.stringify(change),
+  }));
 }
 
 afterEach(async () => {
@@ -57,5 +67,49 @@ describe("sesión anónima de la tienda", () => {
     expect(response.status).toBe(200);
     expect(cookieId).toBeTruthy();
     expect(cookieId).not.toBe(id);
+  });
+});
+
+describe("carrito por sesión", () => {
+  it("persiste los cambios y mantiene aisladas dos sesiones", async () => {
+    const { response, cookieId } = await visit();
+    const other = await visit();
+    const { products }: { products: CatalogProduct[] } = await response.json();
+    const product = products.find(({ available }) => available >= 2)!;
+    const productId = product.id;
+
+    const added = await changeCart(cookieId!, { action: "add", productId, quantity: 1 });
+    expect(added.status).toBe(200);
+    expect(await added.json()).toMatchObject({ cart: { total: product.currentPrice } });
+
+    const changed = await changeCart(cookieId!, { action: "setQuantity", productId, quantity: 2 });
+    expect(changed.status).toBe(200);
+    const { cart }: { cart: Cart } = await changed.json();
+    expect(cart.items).toMatchObject([{ productId, quantity: 2 }]);
+    const rejected = await changeCart(cookieId!, { action: "setQuantity", productId, quantity: product.available + 1 });
+    expect(rejected.status).toBe(409);
+    expect(await rejected.json()).toMatchObject({ error: expect.stringMatching(/no hay stock/i) });
+
+    await closeDb();
+    expect(await (await visit(cookieId)).response.json()).toMatchObject({ cart });
+    expect(await (await visit(other.cookieId)).response.json()).toMatchObject({ cart: { items: [] } });
+
+    const removed = await changeCart(cookieId!, { action: "remove", productId });
+    expect(removed.status).toBe(200);
+    expect(await removed.json()).toMatchObject({ cart: { items: [], total: "0.00", token: null } });
+  });
+
+  it("serializa agregados simultáneos al carrito sin perder unidades", async () => {
+    const { response, cookieId } = await visit();
+    const { products }: { products: CatalogProduct[] } = await response.json();
+    const product = products.find(({ available }) => available >= 2)!;
+    const action = { action: "add", productId: product.id, quantity: 1 } as const;
+
+    const results = await Promise.all([changeCart(cookieId!, action), changeCart(cookieId!, action)]);
+
+    expect(results.map((result) => result.status)).toEqual([200, 200]);
+    expect(await (await visit(cookieId)).response.json()).toMatchObject({
+      cart: { items: [{ productId: product.id, quantity: 2 }] },
+    });
   });
 });

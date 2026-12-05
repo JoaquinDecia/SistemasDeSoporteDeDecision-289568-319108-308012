@@ -30,7 +30,7 @@ export function planStockDeduction(stock: WarehouseStock[], quantity: number): S
   return deductions;
 }
 
-export function calculateTotals(items: ChargedItem[]): { subtotals: string[]; total: string } {
+export function calculateTotals(items: readonly ChargedItem[]): { subtotals: string[]; total: string } {
   const cents = items.map(({ unitPrice, quantity }) => BigInt(unitPrice.replace(".", "")) * BigInt(quantity));
   return {
     subtotals: cents.map(formatCents),
