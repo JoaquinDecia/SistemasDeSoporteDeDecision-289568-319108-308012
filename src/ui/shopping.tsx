@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ProductCard } from "@/modules/asistente/application/conversation";
 import type { ChatMessage } from "@/shared/application/ai-models";
 import { readChatStream } from "./chat-stream";
+import { requestJson as request, requestResponse } from "./request";
 import { VoiceRecorder } from "./voice-recorder";
 import type { CatalogDetail, CatalogOptions } from "@/modules/catalogo/application/browse-catalog";
 import type { CatalogProduct } from "@/modules/catalogo/application/search-products";
@@ -13,19 +14,12 @@ import type { OrderDetail, OrderSummary } from "@/modules/ventas/application/ord
 type CatalogResult = { products: CatalogProduct[]; cart: Cart; options: CatalogOptions; history: ChatMessage[] };
 
 
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, init);
-  const result: T & { error?: string } = await response.json();
-  if (!response.ok) throw new Error(result.error ?? "No se pudo completar la operación.");
-  return result;
-}
-
-function post<T>(body: Record<string, string | number>) {
+function post<T>(body: Record<string, string | number>, fallback?: string) {
   return request<T>("/api/compras", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
-  });
+  }, fallback);
 }
 
 const price = new Intl.NumberFormat("es-UY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -58,9 +52,10 @@ function OrderHistoryPanel({ confirmed }: { confirmed?: ConfirmedOrder }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    void request<{ orders: OrderSummary[] }>("/api/compras/ordenes", { signal: controller.signal })
+    const fallback = "No se pudo cargar el historial de órdenes. Probá de nuevo.";
+    void request<{ orders: OrderSummary[] }>("/api/compras/ordenes", { signal: controller.signal }, fallback)
       .then((result) => { setOrders(result.orders); setListError(""); })
-      .catch(() => { if (!controller.signal.aborted) setListError("No se pudo cargar el historial de órdenes."); });
+      .catch((failure) => { if (!controller.signal.aborted) setListError(failure.message); });
     return () => controller.abort();
   }, [confirmed]);
 
@@ -68,9 +63,10 @@ function OrderHistoryPanel({ confirmed }: { confirmed?: ConfirmedOrder }) {
     if (!selection) return;
     const controller = new AbortController();
     const params = new URLSearchParams({ id: selection });
-    void request<{ order: OrderDetail }>(`/api/compras/ordenes?${params}`, { signal: controller.signal })
+    const fallback = "No se pudo cargar el detalle de la orden. Probá de nuevo.";
+    void request<{ order: OrderDetail }>(`/api/compras/ordenes?${params}`, { signal: controller.signal }, fallback)
       .then((result) => setDetail(result.order))
-      .catch(() => { if (!controller.signal.aborted) setDetailError("No se pudo cargar el detalle de la orden."); });
+      .catch((failure) => { if (!controller.signal.aborted) setDetailError(failure.message); });
     return () => controller.abort();
   }, [selection]);
 
@@ -220,12 +216,15 @@ export function Shopping() {
     try {
       setRecommendations([]);
       setComparison([]);
-      const response = await fetch("/api/compras", {
+      const fallback = "No se pudo iniciar el chat. Probá de nuevo.";
+      const response = await requestResponse("/api/compras", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ action: "chat", message: query }),
-      });
-      if (!response.ok || !response.body) throw new Error("No se pudo iniciar el chat.");
+      }, fallback);
+      if (!response.body || !response.headers.get("content-type")?.startsWith("application/x-ndjson")) {
+        throw new Error(fallback);
+      }
       await readChatStream(response.body, (event) => {
         if (event.type === "status") setStatus(event.message);
         if (event.type === "products") setRecommendations(event.products);
@@ -284,7 +283,7 @@ export function Shopping() {
     try {
       const result = await post<{ order: ConfirmedOrder }>({
         action: "confirm", cartToken: review.token, deliveryMode: review.deliveryMode,
-      });
+      }, "No se pudo verificar la compra. Revisá tus órdenes antes de volver a confirmar.");
       setOrder(result.order);
       setView("orders");
       setCart(EMPTY_CART);
@@ -325,6 +324,7 @@ export function Shopping() {
         ))}
       </nav>
       {cartNotice && <p className="cart-notice" role="status">{cartNotice}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
       <div className="store-layout">
         <section className="catalog" aria-labelledby="catalog-title" hidden={view !== "catalog"}>
           <h2 id="catalog-title">Catálogo</h2>
@@ -492,7 +492,6 @@ export function Shopping() {
               </details>}
             </section>}
           </section>
-          {error ? <p className="error" role="alert">{error}</p> : null}
         </aside>
       </div>
     </main>
