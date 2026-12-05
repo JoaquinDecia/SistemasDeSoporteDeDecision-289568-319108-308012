@@ -6,7 +6,7 @@ import type { ChatMessage } from "@/shared/application/ai-models";
 import { readChatStream } from "./chat-stream";
 import type { CatalogDetail, CatalogOptions } from "@/modules/catalogo/application/browse-catalog";
 import type { CatalogProduct } from "@/modules/catalogo/application/search-products";
-import { EMPTY_CART, type Cart, type ConfirmedOrder } from "@/modules/ventas/application/checkout";
+import { EMPTY_CART, type Cart, type CartChange, type ConfirmedOrder } from "@/modules/ventas/application/checkout";
 
 type CatalogResult = { products: CatalogProduct[]; cart: Cart; options: CatalogOptions; history: ChatMessage[] };
 
@@ -18,7 +18,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return result;
 }
 
-function post<T>(body: Record<string, string>) {
+function post<T>(body: Record<string, string | number>) {
   return request<T>("/api/compras", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -70,11 +70,12 @@ export function Shopping() {
   const [products, setProducts] = useState<CatalogProduct[]>([]);
   const [cart, setCart] = useState<Cart>(EMPTY_CART);
   const [order, setOrder] = useState<ConfirmedOrder>();
-  const [busy, setBusy] = useState<"search" | "chat" | "confirm" | null>("search");
+  const [busy, setBusy] = useState<"search" | "chat" | "cart" | "confirm" | null>("search");
   const [message, setMessage] = useState("");
   const [history, setHistory] = useState<ChatMessage[]>([]);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const [cartNotice, setCartNotice] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -165,6 +166,27 @@ export function Shopping() {
     }
   }
 
+  async function changeCart(change: CartChange, productName: string) {
+    if (busy) return;
+    setBusy("cart");
+    setError("");
+    setCartNotice("");
+    try {
+      const result = await post<{ cart: Cart }>(change);
+      setCart(result.cart);
+      const notice = {
+        add: `Agregaste ${productName} al carrito.`,
+        setQuantity: `Actualizaste la cantidad de ${productName}.`,
+        remove: `Quitaste ${productName} del carrito.`,
+      };
+      setCartNotice(notice[change.action]);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "No se pudo actualizar el carrito.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function confirm() {
     if (!cart.token || busy) return;
     setBusy("confirm");
@@ -174,6 +196,7 @@ export function Shopping() {
       setOrder(result.order);
       setView("orders");
       setCart(EMPTY_CART);
+      setCartNotice("");
       setStatus("");
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "No se pudo confirmar la compra.");
@@ -196,6 +219,7 @@ export function Shopping() {
           </button>
         ))}
       </nav>
+      {cartNotice && <p className="cart-notice" role="status">{cartNotice}</p>}
       <div className="store-layout">
         <section className="catalog" aria-labelledby="catalog-title" hidden={view !== "catalog"}>
           <h2 id="catalog-title">Catálogo</h2>
@@ -228,7 +252,14 @@ export function Shopping() {
                   <button type="button" disabled={Boolean(busy)} onClick={() => void showDetail(product.id)}>{product.name}</button>
                   <small>{product.available > 0 ? product.available + " disponibles" : "Agotado"}</small>
                 </div>
-                <span>{money(product.currentPrice, product.currency)}</span>
+                <div className="product-purchase">
+                  <span>{money(product.currentPrice, product.currency)}</span>
+                  <button type="button" disabled={Boolean(busy) || product.available <= 0}
+                    aria-label={`Agregar ${product.name} al carrito`}
+                    onClick={() => void changeCart({ action: "add", productId: product.id, quantity: 1 }, product.name)}>
+                    Agregar
+                  </button>
+                </div>
               </li>
             ))}
           </ul>
@@ -240,8 +271,25 @@ export function Shopping() {
             {cart.items.length ? <>
               <ul className="cart-list">
                 {cart.items.map((item) => <li key={item.productId}>
-                  <span>{item.quantity} × {item.name}</span>
-                  <span>{money(item.unitPrice, cart.currency)} c/u</span>
+                  <div>
+                    <span>{item.quantity} × {item.name}</span>
+                    <small>{money(item.unitPrice, cart.currency)} c/u</small>
+                  </div>
+                  {view === "cart" && <form className="cart-controls" onSubmit={(event) => {
+                    event.preventDefault();
+                    const quantity = Number(new FormData(event.currentTarget).get("quantity"));
+                    void changeCart({ action: "setQuantity", productId: item.productId, quantity }, item.name);
+                  }}>
+                    <label>Cantidad
+                      <input key={item.quantity} name="quantity" type="number" min={1} step={1} required
+                        aria-label={`Cantidad de ${item.name}`} defaultValue={item.quantity} disabled={Boolean(busy)} />
+                    </label>
+                    <button type="submit" disabled={Boolean(busy)}>Actualizar</button>
+                    <button type="button" disabled={Boolean(busy)} aria-label={`Quitar ${item.name} del carrito`}
+                      onClick={() => void changeCart({ action: "remove", productId: item.productId }, item.name)}>
+                      Quitar
+                    </button>
+                  </form>}
                 </li>)}
               </ul>
               <p className="cart-total"><span>Total</span><strong>{money(cart.total, cart.currency)}</strong></p>

@@ -26,6 +26,8 @@ const filters = z.object({
 const action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("chat"), message: z.string().trim().min(1).max(1000) }),
   z.object({ action: z.literal("confirm"), cartToken: z.string().regex(/^[a-f0-9]{64}$/) }),
+  z.object({ action: z.literal(["add", "setQuantity"]), productId: filters.shape.productId.unwrap(), quantity: z.int().positive() }),
+  z.object({ action: z.literal("remove"), productId: filters.shape.productId.unwrap() }),
 ]);
 
 function readSession(request: NextRequest) {
@@ -84,6 +86,11 @@ export async function POST(request: NextRequest) {
 
     const session = await resolveSession(db, sessionId);
     if (session.created) newSessionId = session.id;
+    if (parsed.data.action !== "chat") {
+      const cart = await new PostgresCheckout(db).change(session.id, parsed.data);
+      return withSession(NextResponse.json({ cart }), request, newSessionId);
+    }
+
     const model = new GeminiModel();
     const browsing = new PostgresCatalogBrowse(db);
     const { message } = parsed.data;
