@@ -6,15 +6,34 @@ type ChargedItem = { unitPrice: string; quantity: number };
 type OrderLine = ChargedItem & { productId: string };
 type ProductStock = WarehouseStock & { productId: string };
 
+export type OrdenConfirmada = Readonly<{
+  type: "OrdenConfirmada";
+  orderId: string;
+  cartId: string;
+  deductions: readonly Readonly<StockDeduction & { productId: string }>[];
+}>;
+
 export class Order {
+  readonly total: string;
+  readonly subtotals: readonly string[];
+  private readonly deductions: OrdenConfirmada["deductions"];
+
   constructor(
     private readonly cartId: string,
-    _items: OrderLine[],
-    _stock: ProductStock[],
-  ) {}
+    items: readonly OrderLine[],
+    stock: readonly ProductStock[],
+  ) {
+    this.deductions = items.flatMap(({ productId, quantity }) => {
+      const warehouseStock = stock.filter((row) => row.productId === productId);
+      return planStockDeduction(warehouseStock, quantity).map((deduction) => ({ ...deduction, productId }));
+    });
+    const { total, subtotals } = calculateTotals(items);
+    this.total = total;
+    this.subtotals = subtotals;
+  }
 
-  confirm(orderId: string) {
-    return { type: "OrdenConfirmada", orderId, cartId: this.cartId, deductions: [] };
+  confirm(orderId: string): OrdenConfirmada {
+    return { type: "OrdenConfirmada", orderId, cartId: this.cartId, deductions: this.deductions };
   }
 }
 
