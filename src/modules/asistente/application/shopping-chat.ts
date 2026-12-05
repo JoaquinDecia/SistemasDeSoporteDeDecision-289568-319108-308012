@@ -29,7 +29,10 @@ const addInput = z.object({
 const needSchema = z.object({
   tipoProducto: z.string().trim().min(1).max(160).nullable(),
   uso: z.string().trim().min(1).max(240).nullable(),
+  usoEnIngles: z.string().trim().min(1).max(240).nullable().optional(),
   presupuestoMaximo: searchInput.shape.precioMaximo,
+  categoria: searchInput.shape.categoria,
+  marca: searchInput.shape.marca,
   faltantes: z.array(z.enum(["tipoProducto", "uso", "presupuesto"])).max(3),
   referenciaExacta: z.string().trim().min(1).max(160).nullable().optional(),
   fueraDeAlcance: z.boolean().optional(),
@@ -46,25 +49,29 @@ const toolOutput = z.object({ faltaTipoDeProducto: z.boolean() });
 
 export type AssistantCatalog = CatalogSearch & Partial<Pick<CatalogBrowse, "detail" | "exact" | "alternatives">>;
 
+function normalizeUse(value?: string | null) {
+  return value?.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join(" ");
+}
+
 function productCard(
   product: CatalogProduct,
   detail: CatalogDetail | null,
-  use: string | null,
-  maxPrice?: number,
+  need: Pick<z.infer<typeof needSchema>, "uso" | "usoEnIngles" | "presupuestoMaximo">,
 ): ProductCard {
-  const requestedUse = use?.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join(" ");
+  const requestedUse = normalizeUse(need.uso);
+  const translatedUse = need.uso ? normalizeUse(need.usoEnIngles) : undefined;
   const uses = detail?.recommendedFor ?? [];
-  const matching = requestedUse && uses.find((value) => {
-    const catalogUse = value.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join(" ");
-    return catalogUse && (" " + requestedUse + " ").includes(" " + catalogUse + " ");
+  const matching = uses.find((value) => {
+    const catalogUse = normalizeUse(value);
+    return catalogUse !== undefined && (catalogUse === requestedUse || catalogUse === translatedUse);
   });
-  const { id, name, currentPrice, currency, available } = detail ?? product;
+  const { id, name, currentPrice, currency, available } = product;
   const availability = available > 0 ? "Disponible" : "Agotado";
-  let reason = maxPrice !== undefined && Number(currentPrice) <= maxPrice
+  let reason = need.presupuestoMaximo !== null && Number(currentPrice) <= need.presupuestoMaximo
     ? availability + " y dentro de tu presupuesto."
     : availability + ".";
   if (matching) reason += " El catálogo lo recomienda para " + matching + ".";
-  else if (use) reason += " El catálogo no confirma que sea adecuado para " + use + ".";
+  else if (need.uso) reason += " El catálogo no confirma que sea adecuado para " + need.uso + ".";
   else if (uses[0]) reason += " Uso recomendado en el catálogo: " + uses[0] + ".";
   else if (detail) reason += " Categoría del catálogo: " + detail.category + ".";
 
@@ -196,6 +203,8 @@ export async function prepareShoppingChat(
       "ReferenciaExacta es un SKU, ID o nombre completo escrito por el usuario de un único modelo que busca explícitamente; no traduzcas ni inventes el nombre. Para una categoría general o comparación entre varios, devolvé null.",
       "Indicá en faltantes solo los datos imprescindibles para responder a una consulta de compra, no los opcionales.",
       "Un producto claro no requiere presupuesto ni uso por defecto. Si no se indicó presupuesto máximo en USD, devolvé null.",
+      "Traducí el uso solicitado a una frase breve en inglés en usoEnIngles, preservando requisitos, restricciones y negaciones. Si no hay un uso, devolvé null.",
+      "Si el usuario exige una categoría o marca, indicá sus nombres tal como aparecerían en el catálogo en inglés. Si no las exige, devolvé null.",
       "AccionCarrito es ver, agregar, cambiar o quitar solo si el último mensaje pide explícitamente esa acción sobre el carrito. Una consulta de productos o un pedido de confirmar la compra no es una acción del carrito. En esos casos devolvé null.",
     ].join(" "),
     messages,
@@ -210,6 +219,11 @@ export async function prepareShoppingChat(
   if (need.accionCarrito && need.accionCarrito !== "agregar") {
     return prepareCartTurn(need.accionCarrito, messages, model, options);
   }
+  const constraints = {
+    maxPrice: need.presupuestoMaximo ?? undefined,
+    category: need.categoria ?? undefined,
+    brand: need.marca ?? undefined,
+  };
   const exact = need.referenciaExacta && catalog.exact ? await catalog.exact(need.referenciaExacta) : undefined;
   if (exact === null) {
     return { reply: "No encontré ese producto exacto en el catálogo. Revisá el nombre o el código." };
@@ -224,7 +238,7 @@ export async function prepareShoppingChat(
         description: "Busca alternativas relacionadas activas y con stock.",
         inputSchema: detailInput,
         execute: async (input) => (await catalog.alternatives?.(
-          detailInput.parse(input).productoId, need.presupuestoMaximo ?? undefined)) ?? [],
+          detailInput.parse(input).productoId, constraints)) ?? [],
       },
     }, options?.recordTool);
     const result = await substitutes.buscar_sustitutos.execute({ productoId: exact.id }) as CatalogProduct[];
@@ -245,6 +259,7 @@ export async function prepareShoppingChat(
     system: [
       "Sos el asistente de compras de MercaNova.",
       "Usá buscar_productos para recomendar; si pide datos de un producto identificado, usá ver_detalle_producto con el ID del catálogo.",
+      ...(exact ? ["Para la referencia exacta llamá primero a buscar_productos con los filtros solicitados. Consultá el detalle solo si aparece en el resultado."] : []),
       "Si pide comparar, usá comparar_productos con 2 a 4 IDs del usuario, historial o catálogo. No inventes IDs.",
       "Usá términos cortos del catálogo, que está en inglés. Por ejemplo monitor, laptop o headphones.",
       "Respetá el precio máximo indicado en USD. Si no lo indica, usá null.",
@@ -265,16 +280,16 @@ export async function prepareShoppingChat(
         async execute(input) {
           const { texto, precioMaximo, categoria, marca } = searchInput.parse(input);
           options?.emit({ type: "status", message: "Buscando en el catálogo…" });
-          const priceLimit = Math.min(precioMaximo ?? Infinity, need.presupuestoMaximo ?? Infinity);
+          const priceLimit = Math.min(precioMaximo ?? Infinity, constraints.maxPrice ?? Infinity);
           const maxPrice = Number.isFinite(priceLimit) ? priceLimit : undefined;
           const products = await catalog.search({
             ...(exact ? { productId: exact.id } : { text: texto ?? need.tipoProducto ?? undefined }),
             maxPrice,
-            category: categoria ?? undefined,
-            brand: marca ?? undefined,
+            category: constraints.category ?? categoria ?? undefined,
+            brand: constraints.brand ?? marca ?? undefined,
           });
           outcome.products = await Promise.all(products.map(async (product) =>
-            productCard(product, (await catalog.detail?.(product.id)) ?? null, need.uso, need.presupuestoMaximo ?? undefined)));
+            productCard(product, (await catalog.detail?.(product.id)) ?? null, need)));
           options?.emit({ type: "products", products: outcome.products });
           return outcome.products;
         },
@@ -282,17 +297,20 @@ export async function prepareShoppingChat(
       ...(catalog.detail ? { ver_detalle_producto: {
         description: "Consulta especificaciones, precio y disponibilidad actual por ID de un producto activo.",
         inputSchema: detailInput,
+        after: exact ? "buscar_productos" : undefined,
         async execute(input: unknown) {
           const { productoId } = detailInput.parse(input);
+          if (exact && (productoId !== exact.id || !outcome.products?.some(({ id }) => id === productoId))) return null;
           const detail = (await catalog.detail?.(productoId)) ?? null;
           if (detail && outcome.products === undefined &&
             (need.presupuestoMaximo === null || Number(detail.currentPrice) <= need.presupuestoMaximo)) {
-            outcome.products = [productCard(detail, detail, need.uso, need.presupuestoMaximo ?? undefined)];
+            outcome.products = [productCard(detail, detail, need)];
             options?.emit({ type: "products", products: outcome.products });
           }
           return detail;
         },
-      }, comparar_productos: {
+      } } : {}),
+      ...(catalog.detail && !exact ? { comparar_productos: {
         description: "Compara 2 a 4 IDs de productos activos con especificaciones, precio y stock actuales.",
         inputSchema: compareInput,
         async execute(input: unknown) {

@@ -1,6 +1,7 @@
 import type { CatalogProduct, ProductFilters } from "./search-products";
 
 export type BrowseFilters = Omit<ProductFilters, "productId">;
+export type AlternativeFilters = Pick<BrowseFilters, "category" | "brand" | "maxPrice">;
 export type CatalogOptions = {
   categories: { id: string; name: string }[];
   brands: { id: string; name: string }[];
@@ -22,5 +23,5 @@ export interface CatalogBrowse {
   options(): Promise<CatalogOptions>;
   detail(id: string): Promise<CatalogDetail | null>;
   exact(reference: string): Promise<ExactCatalogReference | null>;
-  alternatives(id: string, maxPrice?: number): Promise<CatalogProduct[]>;
+  alternatives(id: string, filters?: AlternativeFilters): Promise<CatalogProduct[]>;
 }

@@ -1,9 +1,10 @@
-import { and, asc, cosineDistance, eq, gt, ilike, isNotNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, cosineDistance, eq, isNotNull, lt, sql } from "drizzle-orm";
 import type { CatalogSearch, ProductFilters } from "@/modules/catalogo/application/search-products";
 import { productAvailability } from "@/modules/ventas/infrastructure/db/schema";
 import { AiError, EMBEDDING_DIMENSIONS, type EmbeddingModel } from "@/shared/application/ai-models";
 import type { Database } from "@/shared/infrastructure/db/client";
-import { catalogText, escapeLike } from "./catalog-text";
+import { catalogText } from "./catalog-text";
+import { purchasableProducts } from "./purchasable-products";
 import { brands, categories, prices, products } from "./schema";
 
 type SearchStrategy = "filters" | "semantic" | "hybrid";
@@ -19,14 +20,7 @@ export class PostgresCatalogSearch implements CatalogSearch {
   async search(filters: ProductFilters) {
     const text = filters.text?.trim();
     const lexical = catalogText(text);
-    const hardFilters = and(
-      eq(products.active, true),
-      filters.productId === undefined ? undefined : eq(products.id, filters.productId),
-      gt(productAvailability.availableQty, 0),
-      filters.maxPrice === undefined ? undefined : lte(prices.currentPrice, String(filters.maxPrice)),
-      filters.category ? or(eq(categories.id, filters.category), ilike(categories.name, escapeLike(filters.category))) : undefined,
-      filters.brand ? or(eq(brands.id, filters.brand), ilike(brands.name, escapeLike(filters.brand))) : undefined,
-    );
+    const hardFilters = purchasableProducts(filters);
     const base = () => this.db.select({
       id: products.id,
       name: products.name,
