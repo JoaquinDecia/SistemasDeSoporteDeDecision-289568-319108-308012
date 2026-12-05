@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { prices, products } from "@/modules/catalogo/infrastructure/db/schema";
 import { EMPTY_CART, type Cart, type CartChange, type Checkout, type DeliveryMode } from "@/modules/ventas/application/checkout";
 import { ShoppingCart, type CartLine } from "@/modules/ventas/domain/cart";
-import { calculateTotals, planStockDeduction } from "@/modules/ventas/domain/checkout";
+import { Order, type OrdenConfirmada } from "@/modules/ventas/domain/checkout";
 import { DomainError } from "@/shared/domain/domain-error";
 import type { Database, DatabaseTransaction } from "@/shared/infrastructure/db/client";
 import { cartItems, carts, inventory, orderItems, orders, productAvailability, warehouses } from "./schema";
@@ -89,28 +89,29 @@ export class PostgresCheckout implements Checkout {
         .orderBy(asc(inventory.productId), asc(warehouses.stockPriority))
         .for("update", { of: inventory });
 
-      for (const item of items) {
-        const deductions = planStockDeduction(stocks.filter((stock) => stock.productId === item.productId), item.quantity);
-        for (const deduction of deductions) {
-          await tx.update(inventory)
-            .set({ onHandQty: sql`${inventory.onHandQty} - ${deduction.quantity}`, updatedAt: new Date() })
-            .where(and(eq(inventory.productId, item.productId), eq(inventory.warehouseId, deduction.warehouseId)));
-        }
-      }
-
-      const { total, subtotals } = calculateTotals(items);
+      const order = new Order(cartId, items, stocks);
+      const { total, subtotals } = order;
       const currency = items[0].currency;
-      const [order] = await tx.insert(orders).values({ sessionId, currency, total, deliveryMode })
+      const [saved] = await tx.insert(orders).values({ sessionId, currency, total, deliveryMode })
         .returning({ id: orders.id, number: orders.number });
       await tx.insert(orderItems).values(items.map((item, index) => ({
-        orderId: order.id, productId: item.productId, sku: item.sku, productName: item.name,
+        orderId: saved.id, productId: item.productId, sku: item.sku, productName: item.name,
         unitPrice: item.unitPrice, quantity: item.quantity, subtotal: subtotals[index],
       })));
-      await tx.delete(carts).where(eq(carts.id, cartId));
+      await onOrderConfirmed(tx, order.confirm(saved.id));
 
-      return { number: `ORD-${String(order.number).padStart(6, "0")}`, total, currency, deliveryMode };
+      return { number: `ORD-${String(saved.number).padStart(6, "0")}`, total, currency, deliveryMode };
     });
   }
+}
+
+async function onOrderConfirmed(tx: DatabaseTransaction, event: OrdenConfirmada) {
+  for (const { productId, warehouseId, quantity } of event.deductions) {
+    await tx.update(inventory)
+      .set({ onHandQty: sql`${inventory.onHandQty} - ${quantity}`, updatedAt: new Date() })
+      .where(and(eq(inventory.productId, productId), eq(inventory.warehouseId, warehouseId)));
+  }
+  await tx.delete(carts).where(eq(carts.id, event.cartId));
 }
 
 async function lockCart(tx: DatabaseTransaction, sessionId: string) {
