@@ -24,6 +24,8 @@ function safeArguments(tool: string, input: unknown): ToolTrace["arguments"] {
     buscar_sustitutos: ["productoId"],
     comparar_productos: ["productoIds"],
     agregar_al_carrito: ["productoId", "cantidad"],
+    cambiar_cantidad_carrito: ["productoId", "cantidad"],
+    quitar_del_carrito: ["productoId"],
   } as Record<string, string[]>;
   const data = input as Record<string, unknown>;
   const entries = (allowed[tool] ?? []).filter((key) => Object.hasOwn(data, key)).map((key) => {

@@ -12,6 +12,7 @@ export function chatResponse(
     model: ToolChatModel;
     catalog: AssistantCatalog;
     conversations: Pick<Conversations, "read">;
+    readCart?(): Promise<Cart>;
     saveTurn(turn: ShoppingTurn, traces: ToolTrace[]): Promise<Cart>;
     saveFailedTools?(traces: ToolTrace[]): Promise<void>;
   },
@@ -31,7 +32,7 @@ export function chatResponse(
         const history = await services.conversations.read(input.sessionId, HISTORY_WINDOW);
         const turn = await prepareShoppingChat(
           input.message, services.model, services.catalog, {
-            history, emit, signal, recordTool: (trace) => traces.push(trace),
+            history, emit, readCart: services.readCart, signal, recordTool: (trace) => traces.push(trace),
           },
         );
         const cart = await services.saveTurn(turn, traces);

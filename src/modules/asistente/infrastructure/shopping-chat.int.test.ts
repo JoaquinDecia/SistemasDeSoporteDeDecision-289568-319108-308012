@@ -41,7 +41,9 @@ async function scenario(run: (tx: DatabaseTransaction, sessionId: string) => Pro
 }
 
 const model = new FakeAiModel(undefined, undefined, async (tools) => {
-  if (!tools.buscar_productos) return { tipoProducto: "Demomercanova", uso: null, presupuestoMaximo: null, faltantes: [] };
+  if (!tools.buscar_productos) return {
+    tipoProducto: "Demomercanova", uso: null, presupuestoMaximo: null, faltantes: [], accionCarrito: "agregar",
+  };
   const found = await tools.buscar_productos.execute({ texto: "Demomercanova", precioMaximo: 10 });
   expect(found).toEqual([expect.objectContaining({ id: "M1-DEMO", currentPrice: "9.99", available: 3 })]);
   expect(await tools.agregar_al_carrito.execute({ productoId: "M1-DEMO", cantidad: 2 })).toEqual({ aceptado: true });
