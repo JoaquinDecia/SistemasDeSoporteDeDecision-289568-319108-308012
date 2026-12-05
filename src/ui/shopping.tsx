@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import type { ProductCard } from "@/modules/asistente/application/conversation";
 import type { ChatMessage } from "@/shared/application/ai-models";
 import { readChatStream } from "./chat-stream";
+import { VoiceRecorder } from "./voice-recorder";
 import type { CatalogDetail, CatalogOptions } from "@/modules/catalogo/application/browse-catalog";
 import type { CatalogProduct } from "@/modules/catalogo/application/search-products";
 import { DELIVERY_MODES, EMPTY_CART, type Cart, type CartChange, type ConfirmedOrder, type DeliveryMode } from "@/modules/ventas/application/checkout";
@@ -142,7 +143,7 @@ export function Shopping() {
   const [checkoutReview, setCheckoutReview] = useState<{ token: string; deliveryMode: DeliveryMode }>();
   const review = checkoutReview?.token === cart.token ? checkoutReview : undefined;
   const [order, setOrder] = useState<ConfirmedOrder>();
-  const [busy, setBusy] = useState<"search" | "chat" | "cart" | "confirm" | null>("search");
+  const [busy, setBusy] = useState<"search" | "chat" | "cart" | "confirm" | "voice" | null>("search");
   const [message, setMessage] = useState("");
   const [history, setHistory] = useState<ChatMessage[]>([]);
   const [status, setStatus] = useState("");
@@ -207,6 +208,10 @@ export function Shopping() {
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || !message.trim()) return;
+    await sendMessage(message.trim());
+  }
+
+  async function sendMessage(query: string) {
     setBusy("chat");
     setError("");
     try {
@@ -215,7 +220,7 @@ export function Shopping() {
       const response = await fetch("/api/compras", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: "chat", message }),
+        body: JSON.stringify({ action: "chat", message: query }),
       });
       if (!response.ok || !response.body) throw new Error("No se pudo iniciar el chat.");
       await readChatStream(response.body, (event) => {
@@ -223,7 +228,7 @@ export function Shopping() {
         if (event.type === "products") setRecommendations(event.products);
         if (event.type === "comparison") setComparison(event.products);
         if (event.type === "done") {
-          setHistory((current) => [...current, { role: "user", content: message }, { role: "assistant", content: event.reply }]);
+          setHistory((current) => [...current, { role: "user", content: query }, { role: "assistant", content: event.reply }]);
           setCart(event.cart);
           setMessage("");
         }
@@ -428,11 +433,19 @@ export function Shopping() {
                 placeholder="Buscá un monitor de hasta USD 400 y agregá uno al carrito"
                 maxLength={1000}
                 rows={3}
+                disabled={busy === "voice"}
               />
               <button type="submit" disabled={Boolean(busy) || !message.trim()}>
                 {busy === "chat" ? "Consultando…" : "Enviar consulta"}
               </button>
             </form>
+            <VoiceRecorder disabled={Boolean(busy) && busy !== "voice"}
+              onActive={(active) => setBusy(active ? "voice" : null)}
+              onTranscript={(text, send) => {
+                setMessage(text);
+                if (send) void sendMessage(text);
+              }}
+            />
             {history.length > 0 && <ol aria-label="Conversación" className="chat-history">
               {history.map((entry, index) => <li key={index}>
                 <strong>{entry.role === "user" ? "Vos" : "Asistente"}: </strong>{entry.content}
