@@ -25,7 +25,9 @@ describe("catálogo de la tienda", () => {
       expect(choice.available).toBeGreaterThan(0);
       expect(relationRows.some((edge) => edge.relatedProductId === choice.id)).toBe(true);
     }
-    expect(await catalog.alternatives(sample.id, 0.01)).toEqual([]);
+    expect(await catalog.alternatives(sample.id, { maxPrice: 0.01 })).toEqual([]);
+    expect(await catalog.alternatives(sample.id, { brand: "Marca inexistente" })).toEqual([]);
+    expect(await catalog.alternatives(sample.id, { category: "Categoría inexistente" })).toEqual([]);
   });
 
   it("distingue un nombre exacto compartido de una referencia inexistente", async () => {
