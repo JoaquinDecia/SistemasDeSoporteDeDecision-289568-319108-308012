@@ -118,4 +118,4 @@ No recomendado para: <not_recommended_for>   (solo si existe)
 
 ## Datos ficticios agregados
 
-Ninguno por ahora. Lo que el usuario carga en el checkout (nombre, dirección) se ingresa en el momento y no se precarga. Si más adelante se agrega o complementa algún dato para simular el negocio, se documenta en esta sección con su motivo.
+El catálogo conserva los datos del Excel. El checkout usa «Cliente de demostración» como destinatario fijo. El usuario elige envío o retiro simulados y esa modalidad se guarda en la orden. El formulario prescinde de nombres, direcciones y datos de pago (decisión 43).
