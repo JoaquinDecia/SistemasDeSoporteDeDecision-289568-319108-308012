@@ -77,7 +77,7 @@ export const evaluationCases: readonly EvaluationCase[] = [
       tools: ["comparar_productos"],
       result: { type: "comparison", ids: stockComparisonIds },
     },
-    message: "De esos dos, ¿cuál tiene más stock? Compará la disponibilidad actual en el catálogo.",
+    message: "De esos dos, ¿cuál tiene más stock?",
     tools: ["comparar_productos"],
     result: { type: "comparison", ids: stockComparisonIds },
     highestStock: true,
