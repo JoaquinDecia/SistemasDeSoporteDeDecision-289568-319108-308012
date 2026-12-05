@@ -1,0 +1,2 @@
+ALTER TABLE "orders" ADD COLUMN "delivery_mode" text;--> statement-breakpoint
+ALTER TABLE "orders" ADD CONSTRAINT "orders_delivery_mode_valid" CHECK ("orders"."delivery_mode" IN ('delivery', 'pickup'));
