@@ -1,9 +1,10 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { prepareShoppingChat, saveShoppingTurn } from "@/modules/asistente/application/shopping-chat";
 import { PostgresConversations } from "@/modules/asistente/infrastructure/db/postgres-conversations";
 import { PostgresCatalogSearch } from "@/modules/catalogo/infrastructure/db/catalog-search";
 import { brands, categories, prices, products, subcategories } from "@/modules/catalogo/infrastructure/db/schema";
+import { EMPTY_CART } from "@/modules/ventas/application/checkout";
 import { PostgresCheckout } from "@/modules/ventas/infrastructure/db/postgres-checkout";
 import { inventory, orderItems, orders, warehouses } from "@/modules/ventas/infrastructure/db/schema";
 import { FakeAiModel } from "@/shared/infrastructure/ai/fake-model";
@@ -80,6 +81,30 @@ describe("recorrido de compra con el modelo simulado", () => {
     });
   });
 
+  it("rechaza agregar un producto que no pasó el filtro de precio, aunque exista y tenga stock", async () => {
+    await scenario(async (tx, sessionId) => {
+      const checkout = new PostgresCheckout(tx);
+      const catalog = new PostgresCatalogSearch(tx);
+      const simulatedModel = new FakeAiModel(undefined, undefined, async (tools) => {
+        if (!tools.buscar_productos) return {
+          tipoProducto: "Demomercanova", uso: null, presupuestoMaximo: 1, faltantes: [], accionCarrito: "agregar",
+        };
+        expect(await tools.buscar_productos.execute({ texto: "Demomercanova", precioMaximo: 1 })).toEqual([]);
+        expect(await tools.agregar_al_carrito.execute({ productoId: "M1-DEMO", cantidad: 1 }))
+          .toMatchObject({ aceptado: false });
+        return { faltaTipoDeProducto: false };
+      });
+      const message = "Agregá un Demomercanova de hasta un dólar";
+
+      const turn = await prepareShoppingChat(message, simulatedModel, catalog);
+      const cart = await saveShoppingTurn(sessionId, message, turn, checkout, new PostgresConversations(tx));
+
+      expect(turn.reply).toContain("No encontré productos disponibles con esos filtros");
+      expect(cart).toEqual(EMPTY_CART);
+      expect(await checkout.read(sessionId)).toEqual(EMPTY_CART);
+    });
+  });
+
   it("conserva el carrito y evita la orden si el stock baja antes de confirmar", async () => {
     await scenario(async (tx, sessionId) => {
       const checkout = new PostgresCheckout(tx);
@@ -89,6 +114,37 @@ describe("recorrido de compra con el modelo simulado", () => {
       await expect(checkout.confirm(sessionId, cart.token!, "delivery")).rejects.toMatchObject({ code: "STOCK_INSUFICIENTE" });
       expect(await checkout.read(sessionId)).toEqual(cart);
       expect(await tx.select().from(orders).where(eq(orders.sessionId, sessionId))).toHaveLength(0);
+    });
+  });
+
+  it("revierte la orden y el primer descuento si PostgreSQL rechaza el segundo", async () => {
+    await scenario(async (tx, sessionId) => {
+      const checkout = new PostgresCheckout(tx);
+      const stockFilter = eq(inventory.productId, "M1-DEMO");
+      const orderFilter = eq(orders.sessionId, sessionId);
+      await tx.update(inventory).set({ reservedQty: 4 }).where(stockFilter);
+      await tx.insert(warehouses).values({
+        id: "WH-M1-FALLA", name: "Depósito secundario", city: "Montevideo", department: "Montevideo",
+        country: "Uruguay", pickupEnabled: true, shippingEnabled: true, stockPriority: 104,
+      });
+      await tx.insert(inventory).values({ productId: "M1-DEMO", warehouseId: "WH-M1-FALLA", onHandQty: 5, reservedQty: 4 });
+      const cart = await checkout.add(sessionId, "M1-DEMO", 2);
+      const readStock = () => tx.select().from(inventory).where(stockFilter).orderBy(inventory.warehouseId);
+      const stockBefore = await readStock();
+
+      // El primer depósito permite el descuento. El segundo lo rechaza.
+      await tx.execute(sql`
+        ALTER TABLE inventory ADD CONSTRAINT test_falla_descuento
+        CHECK (product_id <> 'M1-DEMO' OR warehouse_id <> 'WH-M1-FALLA' OR on_hand_qty >= 5) NOT VALID
+      `);
+      await expect(checkout.confirm(sessionId, cart.token!, "delivery")).rejects.toMatchObject({
+        cause: { code: "23514", constraint_name: "test_falla_descuento" },
+      });
+
+      expect(await tx.select().from(orders).where(orderFilter)).toEqual([]);
+      expect(await tx.select().from(orderItems).where(eq(orderItems.productId, "M1-DEMO"))).toEqual([]);
+      expect(await readStock()).toEqual(stockBefore);
+      expect(await checkout.read(sessionId)).toEqual(cart);
     });
   });
 });

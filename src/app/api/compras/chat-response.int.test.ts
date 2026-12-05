@@ -4,6 +4,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { HISTORY_WINDOW, type ChatEvent } from "@/modules/asistente/application/conversation";
 import { saveShoppingTurn } from "@/modules/asistente/application/shopping-chat";
 import { PostgresConversations } from "@/modules/asistente/infrastructure/db/postgres-conversations";
+import { PostgresCatalogBrowse } from "@/modules/catalogo/infrastructure/db/catalog-browse";
 import { PostgresCatalogSearch } from "@/modules/catalogo/infrastructure/db/catalog-search";
 import { EMPTY_CART } from "@/modules/ventas/application/checkout";
 import { PostgresCheckout } from "@/modules/ventas/infrastructure/db/postgres-checkout";
@@ -29,6 +30,46 @@ afterEach(async () => {
 afterAll(closeDb);
 
 describe("streaming e historial de tienda", () => {
+  it("compara precios, stock y especificaciones del catálogo real sin modificar el carrito", async () => {
+    const id = await session();
+    const db = getDb();
+    const candidates = (await new PostgresCatalogBrowse(db).list({ text: "monitor" }))
+      .filter(({ available }) => available > 0).slice(0, 2);
+    expect(candidates).toHaveLength(2);
+    const expectedProducts = candidates.map(({ id, currentPrice, available }) => expect.objectContaining({
+      id, currentPrice, available, specs: expect.arrayContaining([expect.objectContaining({ name: expect.any(String) })]),
+    }));
+    const cart = await new PostgresCheckout(db).add(id, candidates[0].id, 1);
+    const model = new FakeAiModel(undefined, undefined, async (tools) => {
+      if (!tools.comparar_productos) return {
+        tipoProducto: "monitor", uso: null, presupuestoMaximo: null, faltantes: [],
+      };
+      expect(tools).not.toHaveProperty("agregar_al_carrito");
+      expect(await tools.comparar_productos.execute({
+        productoIds: [...candidates.map(({ id }) => id), "MN-NO-EXISTE"],
+      })).toEqual(expectedProducts);
+      return { faltaTipoDeProducto: false };
+    });
+    vi.spyOn(GeminiModel.prototype, "structuredChat").mockImplementation((call) => model.structuredChat(call));
+
+    const response = await POST(new NextRequest("http://localhost/api/compras", {
+      method: "POST",
+      headers: { cookie: "mercanova_session=" + id, "content-type": "application/json" },
+      body: JSON.stringify({ action: "chat", message: "Compará estos monitores por precio y stock" }),
+    }));
+    const events: ChatEvent[] = (await response.text()).trim().split("\n").map((line) => JSON.parse(line));
+
+    expect(response.status).toBe(200);
+    expect(events.find(({ type }) => type === "comparison")).toEqual({ type: "comparison", products: expectedProducts });
+    expect(events.at(-1)).toMatchObject({
+      type: "done", reply: expect.stringContaining("No encontré todos los productos solicitados"), cart,
+    });
+    expect(await new PostgresCheckout(db).read(id)).toEqual(cart);
+    expect(await new PostgresConversations(db).readToolCalls(id)).toMatchObject([
+      { tool: "comparar_productos", arguments: { productoIds: 3 }, result: { count: 2 }, turnCommitted: true },
+    ]);
+  });
+
   it("consulta, cambia y quita productos del mismo carrito que usa la tienda", async () => {
     const id = await session();
     const [product] = (await new PostgresCatalogSearch(getDb()).search({ text: "monitor" }))

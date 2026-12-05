@@ -24,6 +24,32 @@ describe("confirmación de la orden", () => {
     ])).toThrow("No hay stock suficiente");
   });
 
+  it("cobra y asigna stock por separado para cada línea de una orden", () => {
+    const order = new Order("carrito-3", [
+      { productId: "monitor", unitPrice: "15.99", quantity: 2 },
+      { productId: "cable", unitPrice: "0.15", quantity: 3 },
+    ], [
+      { productId: "monitor", warehouseId: "centro", onHand: 3, reserved: 1 },
+      { productId: "monitor", warehouseId: "este", onHand: 8, reserved: 0 },
+      { productId: "cable", warehouseId: "centro", onHand: 1, reserved: 1 },
+      { productId: "cable", warehouseId: "este", onHand: 5, reserved: 2 },
+    ]);
+
+    expect(order.subtotals).toEqual(["31.98", "0.45"]);
+    expect(order.total).toBe("32.43");
+    expect(order.confirm("orden-3").deductions).toEqual([
+      { productId: "monitor", warehouseId: "centro", quantity: 2 },
+      { productId: "cable", warehouseId: "este", quantity: 3 },
+    ]);
+  });
+
+  it.each([
+    { situation: "no existe inventario", stock: [] },
+    { situation: "todas las unidades están reservadas", stock: [{ warehouseId: "centro", onHand: 4, reserved: 4 }] },
+  ])("rechaza descontar una unidad cuando $situation", ({ stock }) => {
+    expect(() => planStockDeduction(stock, 1)).toThrow("No hay stock suficiente");
+  });
+
   it("descuenta en orden de depósito y respeta las reservas existentes", () => {
     expect(planStockDeduction([
       { warehouseId: "centro", onHand: 4, reserved: 3 },
