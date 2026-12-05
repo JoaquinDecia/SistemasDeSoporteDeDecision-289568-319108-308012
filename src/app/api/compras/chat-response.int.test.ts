@@ -29,6 +29,76 @@ afterEach(async () => {
 afterAll(closeDb);
 
 describe("streaming e historial de tienda", () => {
+  it("consulta, cambia y quita productos del mismo carrito que usa la tienda", async () => {
+    const id = await session();
+    const [product] = (await new PostgresCatalogSearch(getDb()).search({ text: "monitor" }))
+      .filter(({ available }) => available >= 2);
+    const url = "http://localhost/api/compras";
+    const headers = { cookie: "mercanova_session=" + id, "content-type": "application/json" };
+    const post = (body: Record<string, string | number>) => POST(new NextRequest(url, {
+      method: "POST", headers, body: JSON.stringify(body),
+    }));
+    expect((await post({ action: "add", productId: product.id, quantity: 1 })).status).toBe(200);
+
+    const cases = [
+      { intent: "ver", tool: "ver_carrito", message: "¿Qué tengo en mi carrito?", quantity: 1 },
+      { intent: "cambiar", tool: "cambiar_cantidad_carrito", message: "Dejá dos monitores en mi carrito", quantity: 2 },
+      { intent: "quitar", tool: "quitar_del_carrito", message: "Quitá el monitor de mi carrito", quantity: 0 },
+    ];
+    for (const { intent, tool, message, quantity } of cases) {
+      const model = new FakeAiModel(undefined, undefined, async (tools) => {
+        if (Object.keys(tools).length === 0) {
+          return { tipoProducto: null, uso: null, presupuestoMaximo: null, faltantes: ["tipoProducto"], accionCarrito: intent };
+        }
+        expect(Object.keys(tools).sort()).toEqual([...new Set(["ver_carrito", tool])].sort());
+        expect(await tools.ver_carrito.execute({})).toMatchObject({ items: [{ productId: product.id }] });
+        if (intent === "cambiar") {
+          await expect(tools[tool].execute({ productoId: product.id, cantidad: 0 })).rejects.toThrow();
+          expect(await tools[tool].execute({ productoId: product.id, cantidad: 2 })).toEqual({ aceptado: true });
+        }
+        if (intent === "quitar") {
+          expect(await tools[tool].execute({ productoId: "NO-EXISTE" })).toMatchObject({ aceptado: false });
+          expect(await tools[tool].execute({ productoId: product.id })).toEqual({ aceptado: true });
+        }
+        return { faltaTipoDeProducto: false };
+      });
+      vi.spyOn(GeminiModel.prototype, "structuredChat").mockImplementation((call) => model.structuredChat(call));
+      const response = await post({ action: "chat", message });
+      const event = JSON.parse((await response.text()).trim().split("\n").at(-1)!);
+
+      const items = quantity > 0 ? [{ productId: product.id, quantity }] : [];
+      expect(event).toMatchObject({ type: "done", cart: { items } });
+      if (intent === "ver") expect(event.reply).toContain(product.name);
+      const store = await GET(new NextRequest(url, { headers }));
+      expect(await store.json()).toMatchObject({ cart: { items } });
+    }
+  });
+
+  it("avisa si la cantidad solicitada supera el stock y conserva el carrito", async () => {
+    const id = await session();
+    const [product] = await new PostgresCatalogSearch(getDb()).search({ text: "monitor" });
+    const checkout = new PostgresCheckout(getDb());
+    const cart = await checkout.add(id, product.id, 1);
+    const model = new FakeAiModel(undefined, undefined, async (tools) => {
+      if (Object.keys(tools).length === 0) {
+        return { tipoProducto: null, uso: null, presupuestoMaximo: null, faltantes: [], accionCarrito: "cambiar" };
+      }
+      await tools.ver_carrito.execute({});
+      await tools.cambiar_cantidad_carrito.execute({ productoId: product.id, cantidad: product.available + 1 });
+      return { faltaTipoDeProducto: false };
+    });
+    vi.spyOn(GeminiModel.prototype, "structuredChat").mockImplementation((call) => model.structuredChat(call));
+    const response = await POST(new NextRequest("http://localhost/api/compras", {
+      method: "POST",
+      headers: { cookie: "mercanova_session=" + id, "content-type": "application/json" },
+      body: JSON.stringify({ action: "chat", message: "Aumentá la cantidad del monitor" }),
+    }));
+    const event = JSON.parse((await response.text()).trim().split("\n").at(-1)!);
+
+    expect(event).toMatchObject({ type: "error", message: expect.stringMatching(/no hay stock/i) });
+    expect(await checkout.read(id)).toEqual(cart);
+  });
+
   it("informa la cuota agotada y no aplica un agregado preparado ni altera el historial", async () => {
     const id = await session();
     const [product] = await new PostgresCatalogSearch(getDb()).search({ text: "monitor" });
