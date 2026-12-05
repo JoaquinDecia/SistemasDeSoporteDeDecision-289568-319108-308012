@@ -102,14 +102,15 @@ export class GeminiModel implements ToolChatModel, EmbeddingModel, Transcription
         messages: [{
           role: "user",
           content: [
-            { type: "text", text: "Transcribí literalmente este audio en su idioma. Devolvé solo la transcripción." },
+            { type: "text", text: "Transcribí literalmente este audio en su idioma. Devolvé solo la transcripción. Si no hay voz inteligible, devolvé exactamente [SIN_VOZ]." },
             { type: "file", data: audio.data, mediaType: audio.mediaType },
           ],
         }],
         maxRetries: 0,
         abortSignal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
-      return text.trim();
+      const transcript = text.trim();
+      return transcript === "[SIN_VOZ]" ? "" : transcript;
     });
   }
 
