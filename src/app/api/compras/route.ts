@@ -13,9 +13,8 @@ import { DomainError } from "@/shared/domain/domain-error";
 import { GeminiModel } from "@/shared/infrastructure/ai/gemini";
 import { getDb, type Database } from "@/shared/infrastructure/db/client";
 import { sessions } from "@/shared/infrastructure/db/sessions.schema";
+import { readSession, withSession } from "./session";
 
-const COOKIE_NAME = "mercanova_session";
-const uuid = z.uuid();
 const filters = z.object({
   text: z.string().trim().max(160).optional(),
   category: z.string().trim().min(1).max(100).optional(),
@@ -33,11 +32,6 @@ const action = z.discriminatedUnion("action", [
   z.object({ action: z.literal(["add", "setQuantity"]), productId: filters.shape.productId.unwrap(), quantity: z.int().positive() }),
   z.object({ action: z.literal("remove"), productId: filters.shape.productId.unwrap() }),
 ]);
-
-function readSession(request: NextRequest) {
-  const id = uuid.safeParse(request.cookies.get(COOKIE_NAME)?.value);
-  return id.success ? id.data : undefined;
-}
 
 export async function GET(request: NextRequest) {
   const parsed = filters.safeParse({
@@ -127,16 +121,6 @@ async function resolveSession(db: Database, id?: string) {
 
   const [created] = await db.insert(sessions).values({}).returning({ id: sessions.id });
   return { id: created.id, created: true };
-}
-
-function withSession(response: NextResponse, request: NextRequest, newSessionId?: string) {
-  response.headers.set("Cache-Control", "private, no-store");
-  if (newSessionId) {
-    response.cookies.set(COOKIE_NAME, newSessionId, {
-      httpOnly: true, sameSite: "strict", secure: request.nextUrl.protocol === "https:", path: "/",
-    });
-  }
-  return response;
 }
 
 function errorResponse(error: unknown) {

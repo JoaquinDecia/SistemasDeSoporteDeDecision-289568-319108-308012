@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { prices, products } from "@/modules/catalogo/infrastructure/db/schema";
 import { EMPTY_CART, type Cart, type CartChange, type Checkout, type DeliveryMode } from "@/modules/ventas/application/checkout";
 import { ShoppingCart, type CartLine } from "@/modules/ventas/domain/cart";
-import { Order, type OrdenConfirmada } from "@/modules/ventas/domain/checkout";
+import { formatOrderNumber, Order, type OrdenConfirmada } from "@/modules/ventas/domain/checkout";
 import { DomainError } from "@/shared/domain/domain-error";
 import type { Database, DatabaseTransaction } from "@/shared/infrastructure/db/client";
 import { cartItems, carts, inventory, orderItems, orders, productAvailability, warehouses } from "./schema";
@@ -100,7 +100,7 @@ export class PostgresCheckout implements Checkout {
       })));
       await onOrderConfirmed(tx, order.confirm(saved.id));
 
-      return { number: `ORD-${String(saved.number).padStart(6, "0")}`, total, currency, deliveryMode };
+      return { number: formatOrderNumber(saved.number), total, currency, deliveryMode };
     });
   }
 }
