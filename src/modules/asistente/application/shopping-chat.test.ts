@@ -6,7 +6,7 @@ describe("casos límite del asistente", () => {
   const product = { id: "MN-MON-1234", name: "Monitor buscado", currentPrice: "150.00", currency: "USD", available: 0 };
   const substitute = { ...product, id: "MN-MON-5678", name: "Monitor sustituto", available: 3 };
   const intent = { tipoProducto: "monitor", uso: null, presupuestoMaximo: 210, faltantes: [],
-    referenciaExacta: product.id, fueraDeAlcance: false };
+    referenciaExacta: product.id, fueraDeAlcance: false, categoria: "Monitors", marca: "Flux" };
 
   function interpreted(value: Record<string, unknown>) {
     const model: ToolChatModel = {
@@ -57,7 +57,9 @@ describe("casos límite del asistente", () => {
     const turn = await prepareShoppingChat("¿Hay MN-MON-1234?", interpreted(intent), catalog,
       { emit, history: [], signal: new AbortController().signal });
     expect(turn.reply).toMatch(/agotado|sin stock/i);
-    expect(catalog.alternatives).toHaveBeenCalledWith(product.id, 210);
+    expect(catalog.alternatives).toHaveBeenCalledWith(product.id, {
+      maxPrice: 210, category: "Monitors", brand: "Flux",
+    });
     expect(emit).toHaveBeenCalledWith({ type: "products", products: [expect.objectContaining({ id: substitute.id, available: 3 })] });
   });
 
@@ -102,7 +104,7 @@ describe("comparación de productos", () => {
 });
 
 describe("herramientas de lectura", () => {
-  it("descarta una referencia exacta que no cumple los filtros de categoría y marca", async () => {
+  it.each([true, false])("descarta una referencia incompatible aunque consulte el detalle primero: %s", async (detailFirst) => {
     const product = { id: "MN-SSD-0004", name: "SSD", currentPrice: "149.00", currency: "USD", available: 3, active: true };
     const search = vi.fn(async () => []);
     const detail = async () => ({
@@ -116,8 +118,10 @@ describe("herramientas de lectura", () => {
         if (!call.tools.buscar_productos) return call.output.parse({
           tipoProducto: "SSD", uso: null, presupuestoMaximo: 200, faltantes: [], referenciaExacta: product.id,
         });
+        const readDetail = () => call.tools.ver_detalle_producto.execute({ productoId: product.id });
+        if (detailFirst) expect(await readDetail()).toBeNull();
         await call.tools.buscar_productos.execute({ texto: "SSD", precioMaximo: 300, categoria: "Monitors", marca: "Otra" });
-        await call.tools.ver_detalle_producto.execute({ productoId: product.id });
+        if (!detailFirst) expect(await readDetail()).toBeNull();
         return call.output.parse({ faltaTipoDeProducto: false });
       },
     };
@@ -130,7 +134,37 @@ describe("herramientas de lectura", () => {
       productId: product.id, maxPrice: 200, category: "Monitors", brand: "Otra",
     });
     expect(turn.reply).toMatch(/no encontré productos disponibles/i);
-    expect(emit).toHaveBeenCalledWith({ type: "products", products: [] });
+    expect(emit.mock.calls.filter(([event]) => event.type === "products")).toEqual([
+      [{ type: "products", products: [] }],
+    ]);
+  });
+
+  it("permite consultar el detalle exacto después de validar sus filtros", async () => {
+    const product = { id: "MN-MON-1234", name: "Monitor Uno", currentPrice: "149.00", currency: "USD", available: 3,
+      brand: "Flux", category: "Monitors", description: "Monitor IPS", specs: [], recommendedFor: [] };
+    const search = vi.fn(async () => [product]);
+    const catalog = { search, detail: async () => product,
+      exact: async () => ({ ...product, kind: "match" as const, active: true }) };
+    const model: ToolChatModel = {
+      async chat() { throw new Error("No se esperaba texto libre"); },
+      async structuredChat(call) {
+        if (!call.tools.buscar_productos) return call.output.parse({
+          tipoProducto: "monitor", uso: null, presupuestoMaximo: 200, faltantes: [],
+          referenciaExacta: product.id, categoria: "Monitors", marca: "Flux",
+        });
+        expect(call.tools.ver_detalle_producto.after).toBe("buscar_productos");
+        await call.tools.buscar_productos.execute({ texto: "monitor", precioMaximo: null });
+        expect(await call.tools.ver_detalle_producto.execute({ productoId: "OTRO" })).toBeNull();
+        expect(await call.tools.ver_detalle_producto.execute({ productoId: product.id })).toEqual(product);
+        return call.output.parse({ faltaTipoDeProducto: false });
+      },
+    };
+
+    await prepareShoppingChat("Buscá este monitor Flux hasta USD 200", model, catalog);
+
+    expect(search).toHaveBeenCalledWith({
+      productId: product.id, maxPrice: 200, category: "Monitors", brand: "Flux",
+    });
   });
 
   it("avisa cuando el catálogo no respalda el uso específico de una recomendación", async () => {
@@ -142,7 +176,8 @@ describe("herramientas de lectura", () => {
       async chat() { throw new Error("No se esperaba texto libre"); },
       async structuredChat(call) {
         if (!call.tools.buscar_productos) return call.output.parse({
-          tipoProducto: "monitor", uso: "arquitectura BIM con Archicad", presupuestoMaximo: 200, faltantes: [],
+          tipoProducto: "monitor", uso: "arquitectura BIM con Archicad", usoEnIngles: "BIM architecture with Archicad",
+          presupuestoMaximo: 200, faltantes: [],
         });
         await call.tools.buscar_productos.execute({ texto: "monitor", precioMaximo: 200 });
         return call.output.parse({ faltaTipoDeProducto: false });
@@ -168,7 +203,7 @@ describe("herramientas de lectura", () => {
       async chat() { throw new Error("No se esperaba texto libre"); },
       async structuredChat(call) {
         if (!call.tools.buscar_productos) return call.output.parse({
-          tipoProducto: "monitor", uso: "office work", presupuestoMaximo: 200, faltantes: [],
+          tipoProducto: "monitor", uso: "trabajo de oficina", usoEnIngles: "Office work", presupuestoMaximo: 200, faltantes: [],
         });
         await call.tools.buscar_productos.execute({ texto: "monitor", precioMaximo: 200 });
         expect(await call.tools.ver_detalle_producto.execute({ productoId: product.id })).toEqual(product);
@@ -183,7 +218,7 @@ describe("herramientas de lectura", () => {
 
     expect(detail).toHaveBeenCalledWith(product.id);
     expect(emit).toHaveBeenCalledWith({ type: "products", products: [expect.objectContaining({
-      id: "P-1", available: 3, currentPrice: "149.00", reason: expect.stringContaining("office work"),
+      id: "P-1", available: 3, currentPrice: "149.00", reason: expect.stringContaining("El catálogo lo recomienda para office work"),
     })] });
   });
 });
