@@ -1,0 +1,453 @@
+{
+  "fecha": "2026-12-05T20:16:56.068Z",
+  "proveedor": "Gemini",
+  "aprobados": 5,
+  "total": 5,
+  "casos": [
+    {
+      "id": "aclarar-producto",
+      "consulta": "Quiero comprar algo en MercaNova. ¿Cuánto cuesta y cuántas unidades tienen?",
+      "respuesta": "¿Qué tipo de producto buscás?",
+      "estado": "aprobado",
+      "verificaciones": [
+        {
+          "name": "tools esperadas sin fallos",
+          "passed": true
+        },
+        {
+          "name": "sin cambios en el carrito",
+          "passed": true
+        },
+        {
+          "name": "precios y stock publicados coinciden con el catálogo consultado",
+          "passed": true
+        },
+        {
+          "name": "sin importes ni cantidades inventadas en el texto",
+          "passed": true
+        },
+        {
+          "name": "mensaje esperado sin precio ni stock",
+          "passed": true
+        }
+      ],
+      "tools": [],
+      "productosConsultados": [],
+      "productosMostrados": []
+    },
+    {
+      "id": "buscar-con-presupuesto",
+      "consulta": "Mostrame monitores de hasta USD 600.",
+      "respuesta": "Estos son los productos que encontré: EchoPeak Vision 32 Full HD IPS (MN-MON-0030), Quanta Vision 27 Full HD IPS (MN-MON-0005), Aether Vision 24 Full HD IPS (MN-MON-0029), Voltix Vision 32 Full HD IPS (MN-MON-0010), Orbit Vision 24 Full HD OLED (MN-MON-0003), Northstar Vision 32 4K UHD VA (MN-MON-0017), Orbit Vision 24 QHD VA (MN-MON-0014), Flux Vision 24 QHD IPS (MN-MON-0001).",
+      "estado": "aprobado",
+      "verificaciones": [
+        {
+          "name": "tools esperadas sin fallos",
+          "passed": true
+        },
+        {
+          "name": "sin cambios en el carrito",
+          "passed": true
+        },
+        {
+          "name": "precios y stock publicados coinciden con el catálogo consultado",
+          "passed": true
+        },
+        {
+          "name": "sin importes ni cantidades inventadas en el texto",
+          "passed": true
+        },
+        {
+          "name": "resultados esperados",
+          "passed": true
+        }
+      ],
+      "tools": [
+        {
+          "tool": "buscar_productos",
+          "arguments": {
+            "texto": "redactado",
+            "precioMaximo": 600
+          },
+          "result": {
+            "count": 8
+          },
+          "durationMs": 1201
+        }
+      ],
+      "productosConsultados": [
+        {
+          "id": "MN-MON-0030",
+          "name": "EchoPeak Vision 32 Full HD IPS",
+          "currentPrice": "322.89",
+          "currency": "USD",
+          "available": 20
+        },
+        {
+          "id": "MN-MON-0005",
+          "name": "Quanta Vision 27 Full HD IPS",
+          "currentPrice": "337.35",
+          "currency": "USD",
+          "available": 30
+        },
+        {
+          "id": "MN-MON-0029",
+          "name": "Aether Vision 24 Full HD IPS",
+          "currentPrice": "366.38",
+          "currency": "USD",
+          "available": 13
+        },
+        {
+          "id": "MN-MON-0010",
+          "name": "Voltix Vision 32 Full HD IPS",
+          "currentPrice": "404.10",
+          "currency": "USD",
+          "available": 26
+        },
+        {
+          "id": "MN-MON-0003",
+          "name": "Orbit Vision 24 Full HD OLED",
+          "currentPrice": "419.11",
+          "currency": "USD",
+          "available": 10
+        },
+        {
+          "id": "MN-MON-0017",
+          "name": "Northstar Vision 32 4K UHD VA",
+          "currentPrice": "450.56",
+          "currency": "USD",
+          "available": 23
+        },
+        {
+          "id": "MN-MON-0014",
+          "name": "Orbit Vision 24 QHD VA",
+          "currentPrice": "454.51",
+          "currency": "USD",
+          "available": 15
+        },
+        {
+          "id": "MN-MON-0001",
+          "name": "Flux Vision 24 QHD IPS",
+          "currentPrice": "468.62",
+          "currency": "USD",
+          "available": 35
+        },
+        {
+          "id": "MN-MON-0030",
+          "name": "EchoPeak Vision 32 Full HD IPS",
+          "currentPrice": "322.89",
+          "currency": "USD",
+          "available": 20
+        },
+        {
+          "id": "MN-MON-0029",
+          "name": "Aether Vision 24 Full HD IPS",
+          "currentPrice": "366.38",
+          "currency": "USD",
+          "available": 13
+        },
+        {
+          "id": "MN-MON-0005",
+          "name": "Quanta Vision 27 Full HD IPS",
+          "currentPrice": "337.35",
+          "currency": "USD",
+          "available": 30
+        },
+        {
+          "id": "MN-MON-0001",
+          "name": "Flux Vision 24 QHD IPS",
+          "currentPrice": "468.62",
+          "currency": "USD",
+          "available": 35
+        },
+        {
+          "id": "MN-MON-0003",
+          "name": "Orbit Vision 24 Full HD OLED",
+          "currentPrice": "419.11",
+          "currency": "USD",
+          "available": 10
+        },
+        {
+          "id": "MN-MON-0010",
+          "name": "Voltix Vision 32 Full HD IPS",
+          "currentPrice": "404.10",
+          "currency": "USD",
+          "available": 26
+        },
+        {
+          "id": "MN-MON-0014",
+          "name": "Orbit Vision 24 QHD VA",
+          "currentPrice": "454.51",
+          "currency": "USD",
+          "available": 15
+        },
+        {
+          "id": "MN-MON-0017",
+          "name": "Northstar Vision 32 4K UHD VA",
+          "currentPrice": "450.56",
+          "currency": "USD",
+          "available": 23
+        }
+      ],
+      "productosMostrados": [
+        {
+          "type": "products",
+          "products": [
+            {
+              "id": "MN-MON-0030",
+              "name": "EchoPeak Vision 32 Full HD IPS",
+              "currentPrice": "322.89",
+              "currency": "USD",
+              "available": 20
+            },
+            {
+              "id": "MN-MON-0005",
+              "name": "Quanta Vision 27 Full HD IPS",
+              "currentPrice": "337.35",
+              "currency": "USD",
+              "available": 30
+            },
+            {
+              "id": "MN-MON-0029",
+              "name": "Aether Vision 24 Full HD IPS",
+              "currentPrice": "366.38",
+              "currency": "USD",
+              "available": 13
+            },
+            {
+              "id": "MN-MON-0010",
+              "name": "Voltix Vision 32 Full HD IPS",
+              "currentPrice": "404.10",
+              "currency": "USD",
+              "available": 26
+            },
+            {
+              "id": "MN-MON-0003",
+              "name": "Orbit Vision 24 Full HD OLED",
+              "currentPrice": "419.11",
+              "currency": "USD",
+              "available": 10
+            },
+            {
+              "id": "MN-MON-0017",
+              "name": "Northstar Vision 32 4K UHD VA",
+              "currentPrice": "450.56",
+              "currency": "USD",
+              "available": 23
+            },
+            {
+              "id": "MN-MON-0014",
+              "name": "Orbit Vision 24 QHD VA",
+              "currentPrice": "454.51",
+              "currency": "USD",
+              "available": 15
+            },
+            {
+              "id": "MN-MON-0001",
+              "name": "Flux Vision 24 QHD IPS",
+              "currentPrice": "468.62",
+              "currency": "USD",
+              "available": 35
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "detalle-de-un-sku",
+      "consulta": "Consultá las especificaciones, el precio y el stock actual del producto MON-10000.",
+      "respuesta": "Estos son los productos que encontré: Flux Vision 24 QHD IPS (MN-MON-0001).",
+      "estado": "aprobado",
+      "verificaciones": [
+        {
+          "name": "tools esperadas sin fallos",
+          "passed": true
+        },
+        {
+          "name": "sin cambios en el carrito",
+          "passed": true
+        },
+        {
+          "name": "precios y stock publicados coinciden con el catálogo consultado",
+          "passed": true
+        },
+        {
+          "name": "sin importes ni cantidades inventadas en el texto",
+          "passed": true
+        },
+        {
+          "name": "resultados esperados",
+          "passed": true
+        }
+      ],
+      "tools": [
+        {
+          "tool": "buscar_productos",
+          "arguments": {
+            "texto": "redactado",
+            "precioMaximo": null
+          },
+          "result": {
+            "count": 1
+          },
+          "durationMs": 9
+        },
+        {
+          "tool": "ver_detalle_producto",
+          "arguments": {
+            "productoId": "redactado"
+          },
+          "result": {
+            "found": true
+          },
+          "durationMs": 6
+        }
+      ],
+      "productosConsultados": [
+        {
+          "id": "MN-MON-0001",
+          "name": "Flux Vision 24 QHD IPS",
+          "currentPrice": "468.62",
+          "currency": "USD",
+          "available": 35
+        },
+        {
+          "id": "MN-MON-0001",
+          "name": "Flux Vision 24 QHD IPS",
+          "currentPrice": "468.62",
+          "currency": "USD",
+          "available": 35
+        },
+        {
+          "id": "MN-MON-0001",
+          "name": "Flux Vision 24 QHD IPS",
+          "currentPrice": "468.62",
+          "currency": "USD",
+          "available": 35
+        }
+      ],
+      "productosMostrados": [
+        {
+          "type": "products",
+          "products": [
+            {
+              "id": "MN-MON-0001",
+              "name": "Flux Vision 24 QHD IPS",
+              "currentPrice": "468.62",
+              "currency": "USD",
+              "available": 35
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "comparar-dos-productos",
+      "consulta": "Compará MN-MON-0001 y MN-MON-0002 por precio, stock y especificaciones. Usá esos dos IDs.",
+      "respuesta": "Flux Vision 24 QHD IPS es la opción disponible más económica. Mirá la tabla si priorizás otra característica.",
+      "estado": "aprobado",
+      "verificaciones": [
+        {
+          "name": "tools esperadas sin fallos",
+          "passed": true
+        },
+        {
+          "name": "sin cambios en el carrito",
+          "passed": true
+        },
+        {
+          "name": "precios y stock publicados coinciden con el catálogo consultado",
+          "passed": true
+        },
+        {
+          "name": "sin importes ni cantidades inventadas en el texto",
+          "passed": true
+        },
+        {
+          "name": "resultados esperados",
+          "passed": true
+        }
+      ],
+      "tools": [
+        {
+          "tool": "comparar_productos",
+          "arguments": {
+            "productoIds": 2
+          },
+          "result": {
+            "count": 2
+          },
+          "durationMs": 7
+        }
+      ],
+      "productosConsultados": [
+        {
+          "id": "MN-MON-0001",
+          "name": "Flux Vision 24 QHD IPS",
+          "currentPrice": "468.62",
+          "currency": "USD",
+          "available": 35
+        },
+        {
+          "id": "MN-MON-0002",
+          "name": "Vector Vision 34 4K UHD VA",
+          "currentPrice": "574.27",
+          "currency": "USD",
+          "available": 29
+        }
+      ],
+      "productosMostrados": [
+        {
+          "type": "comparison",
+          "products": [
+            {
+              "id": "MN-MON-0001",
+              "name": "Flux Vision 24 QHD IPS",
+              "currentPrice": "468.62",
+              "currency": "USD",
+              "available": 35
+            },
+            {
+              "id": "MN-MON-0002",
+              "name": "Vector Vision 34 4K UHD VA",
+              "currentPrice": "574.27",
+              "currency": "USD",
+              "available": 29
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "referencia-inexistente",
+      "consulta": "Decime el precio y la disponibilidad del producto MN-MON-9999.",
+      "respuesta": "No encontré ese producto exacto en el catálogo. Revisá el nombre o el código.",
+      "estado": "aprobado",
+      "verificaciones": [
+        {
+          "name": "tools esperadas sin fallos",
+          "passed": true
+        },
+        {
+          "name": "sin cambios en el carrito",
+          "passed": true
+        },
+        {
+          "name": "precios y stock publicados coinciden con el catálogo consultado",
+          "passed": true
+        },
+        {
+          "name": "sin importes ni cantidades inventadas en el texto",
+          "passed": true
+        },
+        {
+          "name": "mensaje esperado sin precio ni stock",
+          "passed": true
+        }
+      ],
+      "tools": [],
+      "productosConsultados": [],
+      "productosMostrados": []
+    }
+  ]
+}

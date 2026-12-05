@@ -31,3 +31,9 @@ El comando guarda un JSON con fecha, resultado por caso, respuesta, trazas redac
 | Detalle por SKU | Encontró el producto y mostró el precio y el stock del catálogo. La tool de detalle no devolvió datos. |
 | Comparación | Pidió el tipo de producto pese a que la consulta incluía dos IDs. No llamó a la tool de comparación. |
 | Referencia inexistente | Indicó que no encontró el producto sin publicar precio ni stock. |
+
+### Validación tras las correcciones
+
+**Resultado: 5 de 5 casos aprobados.** Se repitió `npm run eval:gemini` con Gemini real y el catálogo del Excel cargado en PostgreSQL nativo 16.15 con pgvector 0.6.0, en una base descartable de WSL. [Informe de validación](evidencia-gemini/2026-12-05-validacion.json)
+
+La búsqueda con presupuesto ejecutó `buscar_productos`. El detalle por SKU ejecutó `buscar_productos` y luego `ver_detalle_producto`, con un resultado válido. La comparación ejecutó `comparar_productos` con los dos IDs solicitados. Los casos de aclaración y referencia inexistente siguieron pasando.
