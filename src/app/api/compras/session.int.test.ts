@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import type { CatalogProduct } from "@/modules/catalogo/application/search-products";
 import type { Cart, CartChange } from "@/modules/ventas/application/checkout";
+import { inventory, orders } from "@/modules/ventas/infrastructure/db/schema";
 import { closeDb, getDb } from "@/shared/infrastructure/db/client";
 import { sessions } from "@/shared/infrastructure/db/sessions.schema";
 import { GET, POST } from "./route";
@@ -21,12 +22,16 @@ async function visit(sessionId?: string) {
   return { response, cookieId };
 }
 
-function changeCart(sessionId: string, change: CartChange) {
+function post(sessionId: string, body: Record<string, unknown>) {
   return POST(new NextRequest("https://localhost/api/compras", {
     method: "POST",
     headers: { cookie: cookieName + "=" + sessionId, "content-type": "application/json" },
-    body: JSON.stringify(change),
+    body: JSON.stringify(body),
   }));
+}
+
+function changeCart(sessionId: string, change: CartChange) {
+  return post(sessionId, change);
 }
 
 afterEach(async () => {
@@ -34,6 +39,44 @@ afterEach(async () => {
     await getDb().delete(sessions).where(inArray(sessions.id, createdIds));
     createdIds.length = 0;
   }
+});
+
+describe("confirmación del checkout", () => {
+  it("exige una modalidad simulada y registra una sola orden con el carrito revisado", async () => {
+    const { response, cookieId } = await visit();
+    const { products }: { products: CatalogProduct[] } = await response.json();
+    const product = products.find(({ available }) => available >= 2)!;
+    const db = getDb();
+    const stock = await db.select().from(inventory).where(eq(inventory.productId, product.id));
+    const orderFilter = eq(orders.sessionId, cookieId!);
+    const confirm = (cartToken: string, deliveryMode?: string) =>
+      post(cookieId!, { action: "confirm", cartToken, deliveryMode });
+
+    try {
+      const added = await changeCart(cookieId!, { action: "add", productId: product.id, quantity: 1 });
+      const { cart }: { cart: Cart } = await added.json();
+      expect(await db.select().from(orders).where(orderFilter)).toEqual([]);
+      expect((await confirm(cart.token!)).status).toBe(400);
+      expect((await confirm(cart.token!, "courier")).status).toBe(400);
+
+      const changed = await changeCart(cookieId!, { action: "setQuantity", productId: product.id, quantity: 2 });
+      const { cart: updated }: { cart: Cart } = await changed.json();
+      expect((await confirm(cart.token!, "pickup")).status).toBe(409);
+      expect(await db.select().from(orders).where(orderFilter)).toEqual([]);
+
+      const result = await confirm(updated.token!, "pickup");
+      expect(result.status).toBe(200);
+      expect(await result.json()).toMatchObject({ order: { number: expect.stringMatching(/^ORD-/), deliveryMode: "pickup" } });
+      expect((await confirm(updated.token!, "pickup")).status).toBe(409);
+      expect(await db.select().from(orders).where(orderFilter)).toMatchObject([{ deliveryMode: "pickup", total: updated.total }]);
+    } finally {
+      await db.delete(orders).where(orderFilter);
+      for (const { warehouseId, onHandQty, updatedAt } of stock) {
+        await db.update(inventory).set({ onHandQty, updatedAt })
+          .where(and(eq(inventory.productId, product.id), eq(inventory.warehouseId, warehouseId)));
+      }
+    }
+  });
 });
 
 afterAll(closeDb);
