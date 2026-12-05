@@ -1,7 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { calculateTotals, planStockDeduction } from "./checkout";
+import { calculateTotals, Order, planStockDeduction } from "./checkout";
 
 describe("confirmación de la orden", () => {
+  it("emite la confirmación con las unidades asignadas de cada producto y depósito", () => {
+    const order = new Order("carrito-1", [{ productId: "monitor", unitPrice: "15.00", quantity: 2 }], [
+      { productId: "monitor", warehouseId: "centro", onHand: 4, reserved: 3 },
+      { productId: "monitor", warehouseId: "este", onHand: 3, reserved: 2 },
+    ]);
+
+    expect(order.confirm("orden-1")).toEqual({
+      type: "OrdenConfirmada", orderId: "orden-1", cartId: "carrito-1",
+      deductions: [
+        { productId: "monitor", warehouseId: "centro", quantity: 1 },
+        { productId: "monitor", warehouseId: "este", quantity: 1 },
+      ],
+    });
+  });
+
+  it("rechaza la orden si el stock de otro producto no cubre el faltante", () => {
+    expect(() => new Order("carrito-2", [{ productId: "monitor", unitPrice: "15.00", quantity: 2 }], [
+      { productId: "monitor", warehouseId: "centro", onHand: 4, reserved: 3 },
+      { productId: "cable", warehouseId: "este", onHand: 9, reserved: 0 },
+    ])).toThrow("No hay stock suficiente");
+  });
+
   it("descuenta en orden de depósito y respeta las reservas existentes", () => {
     expect(planStockDeduction([
       { warehouseId: "centro", onHand: 4, reserved: 3 },
