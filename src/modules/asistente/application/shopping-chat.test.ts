@@ -101,6 +101,36 @@ describe("comparación de productos", () => {
     expect(turn.reply).toContain("Monitor Dos");
     expect(turn.reply).not.toMatch(/189|199/);
   });
+
+  it("compara los dos IDs solicitados aunque la interpretación no identifique un tipo de producto", async () => {
+    const ids = ["MN-MON-1111", "MN-MON-2222"];
+    const products = ids.map((id) => ({ id, name: id, currentPrice: "199.00", currency: "USD", available: 4,
+      brand: "Marca", category: "Monitors", description: "Monitor IPS", recommendedFor: [], specs: [] }));
+    const detail = vi.fn(async (id: string) => products.find((product) => product.id === id) ?? null);
+    const search = vi.fn(async () => []);
+    const exact = vi.fn(async () => null);
+    const emit = vi.fn();
+    const model: ToolChatModel = {
+      async chat() { throw new Error("No se esperaba texto libre"); },
+      async structuredChat(call) {
+        if (Object.keys(call.tools).length === 0) return call.output.parse({
+          tipoProducto: null, uso: null, presupuestoMaximo: null, faltantes: ["tipoProducto"], referenciaExacta: ids[0],
+        });
+        expect(call.tools.comparar_productos.required?.()).toBe(true);
+        expect(await call.tools.comparar_productos.execute({ productoIds: [ids[0], "MN-MON-9999"] })).toBeNull();
+        expect(await call.tools.comparar_productos.execute({ productoIds: ids })).toEqual(products);
+        return call.output.parse({ faltaTipoDeProducto: false });
+      },
+    };
+
+    await prepareShoppingChat(`Compará ${ids.join(" y ")} por precio y stock`, model,
+      { search, detail, exact }, { history: [], emit, signal: new AbortController().signal });
+
+    expect(emit).toHaveBeenCalledWith({ type: "comparison", products });
+    expect(detail.mock.calls).toEqual(ids.map((id) => [id]));
+    expect(search).not.toHaveBeenCalled();
+    expect(exact).not.toHaveBeenCalled();
+  });
 });
 
 describe("herramientas de lectura", () => {
@@ -139,7 +169,7 @@ describe("herramientas de lectura", () => {
     ]);
   });
 
-  it("permite consultar el detalle exacto después de validar sus filtros", async () => {
+  it("acepta el SKU original para consultar el detalle exacto después de validar sus filtros", async () => {
     const product = { id: "MN-MON-1234", name: "Monitor Uno", currentPrice: "149.00", currency: "USD", available: 3,
       brand: "Flux", category: "Monitors", description: "Monitor IPS", specs: [], recommendedFor: [] };
     const search = vi.fn(async () => [product]);
@@ -150,17 +180,20 @@ describe("herramientas de lectura", () => {
       async structuredChat(call) {
         if (!call.tools.buscar_productos) return call.output.parse({
           tipoProducto: "monitor", uso: null, presupuestoMaximo: 200, faltantes: [],
-          referenciaExacta: product.id, categoria: "Monitors", marca: "Flux",
+          referenciaExacta: "MON-10000", categoria: "Monitors", marca: "Flux",
         });
         expect(call.tools.ver_detalle_producto.after).toBe("buscar_productos");
+        expect(call.tools.ver_detalle_producto.required?.()).toBe(false);
         await call.tools.buscar_productos.execute({ texto: "monitor", precioMaximo: null });
+        expect(call.tools.ver_detalle_producto.required?.()).toBe(true);
         expect(await call.tools.ver_detalle_producto.execute({ productoId: "OTRO" })).toBeNull();
+        expect(await call.tools.ver_detalle_producto.execute({ productoId: "mon-10000" })).toEqual(product);
         expect(await call.tools.ver_detalle_producto.execute({ productoId: product.id })).toEqual(product);
         return call.output.parse({ faltaTipoDeProducto: false });
       },
     };
 
-    await prepareShoppingChat("Buscá este monitor Flux hasta USD 200", model, catalog);
+    await prepareShoppingChat("Buscá el monitor MON-10000 de Flux hasta USD 200", model, catalog);
 
     expect(search).toHaveBeenCalledWith({
       productId: product.id, maxPrice: 200, category: "Monitors", brand: "Flux",
@@ -268,6 +301,7 @@ describe("interpretación de la consulta", () => {
             tipoProducto: "monitor", uso: null, presupuestoMaximo: null, faltantes: [],
           });
         }
+        expect(call.tools.buscar_productos.required?.()).toBe(true);
         await call.tools.buscar_productos.execute({ texto: "monitor", precioMaximo: null });
         return call.output.parse({ faltaTipoDeProducto: false });
       },
