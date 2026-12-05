@@ -16,9 +16,11 @@ Con el catálogo del Excel cargado en PostgreSQL con pgvector, configurá `DATAB
 npm run eval:gemini
 ```
 
-Se prueban cinco consultas independientes: aclaración de un pedido ambiguo, búsqueda con presupuesto, detalle por SKU, comparación y referencia inexistente. El script usa el mismo asistente, adaptador de Gemini y catálogo que la aplicación. Cada caso registra las tools ejecutadas y contrasta los precios y el stock mostrados con las lecturas del catálogo. Los casos sin resultados comprueban que el asistente no afirma un precio ni disponibilidad. La evaluación no modifica el carrito ni registra órdenes.
+Se prueban ocho escenarios: aclaración de un pedido ambiguo, búsqueda con presupuesto, detalle por SKU, comparación, referencia inexistente, SKU fuera de presupuesto, producto agotado con sustitutos y seguimiento de una comparación. El seguimiento primero ejecuta una comparación y reutiliza ese intercambio como historial para preguntar cuál de los dos productos tiene más stock.
 
-El comando guarda un JSON con fecha, resultado por caso, respuesta, trazas redactadas y datos utilizados en `reports/gemini/`. Termina con código 1 si falta configuración, falla una verificación o el proveedor no responde. El registro «sin ejecutar» indica que no se llamó a Gemini. Los informes locales se excluyen de Git y la evaluación no corre en CI.
+El script usa el mismo asistente, adaptador de Gemini y catálogo que la aplicación. Cada caso registra las tools ejecutadas y contrasta los precios y el stock mostrados con las lecturas del catálogo. No modifica el carrito ni registra órdenes. Las llamadas a Gemini se espacian durante la evaluación para respetar la cuota por minuto.
+
+El comando guarda un JSON con fecha, resultado por caso, respuesta, trazas redactadas y datos utilizados en `reports/gemini/`. Termina con código 1 si falta configuración, falla una verificación o el proveedor no responde. El registro «sin ejecutar» indica que no se llamó a Gemini. El directorio de informes locales se excluye de Git y la evaluación no corre en CI.
 
 ### Ejecución del 5 de diciembre de 2026
 
@@ -37,3 +39,15 @@ El comando guarda un JSON con fecha, resultado por caso, respuesta, trazas redac
 **Resultado: 5 de 5 casos aprobados.** Se repitió `npm run eval:gemini` con Gemini real y el catálogo del Excel cargado en PostgreSQL nativo 16.15 con pgvector 0.6.0, en una base descartable de WSL. [Informe de validación](evidencia-gemini/2026-12-05-validacion.json)
 
 La búsqueda con presupuesto ejecutó `buscar_productos`. El detalle por SKU ejecutó `buscar_productos` y luego `ver_detalle_producto`, con un resultado válido. La comparación ejecutó `comparar_productos` con los dos IDs solicitados. Los casos de aclaración y referencia inexistente siguieron pasando.
+
+### Evaluación ampliada
+
+**Resultado: 8 de 8 casos aprobados en cada una de dos corridas**, con Gemini real y el catálogo cargado en PostgreSQL nativo 16.15 con pgvector 0.6.0. [Primera corrida](evidencia-gemini/2026-12-05-ampliada-1.json) · [Segunda corrida](evidencia-gemini/2026-12-05-ampliada-2.json)
+
+El monitor de USD 468,62 quedó fuera del tope de USD 300. Para el dock agotado se mostró el sustituto disponible de USD 345,31 y se excluyó el que superaba USD 350. En el seguimiento, el asistente recuperó los dos monitores del turno anterior, volvió a consultar sus fichas y señaló el de mayor stock, aunque el otro era más barato.
+
+### Prueba de voz en el navegador
+
+Chromium grabó un audio sintético mediante un micrófono simulado y lo envió a la ruta de transcripción. Gemini devolvió «I am looking for a monitor under $600.» y la tienda mostró ocho productos con stock dentro de ese presupuesto. [Evidencia de voz](evidencia-gemini/2026-12-05-voz.json)
+
+Para el ensayo de la demo, repetí el recorrido con el micrófono que se usará al grabar. Pulsá **Grabar consulta**, decí «Busco un monitor de hasta 600 dólares» y pulsá **Detener y enviar**. Verificá que aparezcan la transcripción y los resultados.
