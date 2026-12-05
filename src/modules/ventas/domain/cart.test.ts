@@ -21,6 +21,17 @@ describe("carrito de compras", () => {
     expect(cart.total).toBe("220.43");
   });
 
+  it("mantiene separados dos productos del mismo nombre con distinto identificador", () => {
+    const otherMonitor = { ...monitor, productId: "monitor-2", unitPrice: "149.99" };
+    const cart = new ShoppingCart([]);
+
+    cart.add(monitor, 1, 1);
+    cart.add(otherMonitor, 2, 2);
+
+    expect(cart.items).toEqual([{ ...monitor, quantity: 1 }, { ...otherMonitor, quantity: 2 }]);
+    expect(cart.total).toBe("409.97");
+  });
+
   it("reemplaza la cantidad de un producto y actualiza el total", () => {
     const cart = new ShoppingCart([{ ...monitor, quantity: 1 }]);
 
