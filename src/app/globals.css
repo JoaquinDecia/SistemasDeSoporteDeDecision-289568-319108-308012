@@ -108,6 +108,8 @@ h2 { margin-bottom: 1rem; line-height: 1.2; font-size: 1.3rem; letter-spacing: -
 .checkout-details dt { font-weight: 650; }
 .checkout-details dd { margin: 0; }
 .checkout-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.order-history > button { margin-top: 0.75rem; }
+.order-history h3 { margin: 0.75rem 0 0.25rem; }
 .notice, .error { margin-top: 0.7rem; font-size: 0.9rem; }
 .error { margin: 0; color: #8a153f; }
 

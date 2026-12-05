@@ -7,6 +7,7 @@ import { readChatStream } from "./chat-stream";
 import type { CatalogDetail, CatalogOptions } from "@/modules/catalogo/application/browse-catalog";
 import type { CatalogProduct } from "@/modules/catalogo/application/search-products";
 import { DELIVERY_MODES, EMPTY_CART, type Cart, type CartChange, type ConfirmedOrder, type DeliveryMode } from "@/modules/ventas/application/checkout";
+import type { OrderDetail, OrderSummary } from "@/modules/ventas/application/order-history";
 
 type CatalogResult = { products: CatalogProduct[]; cart: Cart; options: CatalogOptions; history: ChatMessage[] };
 
@@ -44,6 +45,69 @@ const deliveryLabels: Record<DeliveryMode, string> = {
   delivery: "Envío simulado",
   pickup: "Retiro simulado",
 };
+
+const orderDate = new Intl.DateTimeFormat("es-UY", { dateStyle: "medium", timeStyle: "short" });
+
+function OrderHistoryPanel({ confirmed }: { confirmed?: ConfirmedOrder }) {
+  const [orders, setOrders] = useState<OrderSummary[]>();
+  const [selection, setSelection] = useState<string>();
+  const [detail, setDetail] = useState<OrderDetail>();
+  const [listError, setListError] = useState("");
+  const [detailError, setDetailError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void request<{ orders: OrderSummary[] }>("/api/compras/ordenes", { signal: controller.signal })
+      .then((result) => { setOrders(result.orders); setListError(""); })
+      .catch(() => { if (!controller.signal.aborted) setListError("No se pudo cargar el historial de órdenes."); });
+    return () => controller.abort();
+  }, [confirmed]);
+
+  useEffect(() => {
+    if (!selection) return;
+    const controller = new AbortController();
+    const params = new URLSearchParams({ id: selection });
+    void request<{ order: OrderDetail }>(`/api/compras/ordenes?${params}`, { signal: controller.signal })
+      .then((result) => setDetail(result.order))
+      .catch(() => { if (!controller.signal.aborted) setDetailError("No se pudo cargar el detalle de la orden."); });
+    return () => controller.abort();
+  }, [selection]);
+
+  return <section className="receipt order-history" aria-labelledby="orders-title">
+    <h2 id="orders-title">Órdenes</h2>
+    {confirmed && <p className="notice" role="status">
+      Orden <strong>{confirmed.number}</strong> confirmada por {money(confirmed.total, confirmed.currency)}. {deliveryLabels[confirmed.deliveryMode]}.
+    </p>}
+    {selection ? <>
+      <button type="button" onClick={() => { setSelection(undefined); setDetail(undefined); setDetailError(""); }}>
+        Volver a las órdenes
+      </button>
+      {detailError ? <p className="error" role="alert">{detailError}</p> : detail ? <>
+        <h3>{detail.number}</h3>
+        <p><time dateTime={detail.createdAt}>{orderDate.format(new Date(detail.createdAt))}</time>
+          {detail.deliveryMode && ` · ${deliveryLabels[detail.deliveryMode]}`}</p>
+        <ul className="cart-list">
+          {detail.items.map((item) => <li key={item.productId}>
+            <span>{item.quantity} × {item.name}</span>
+            <span>{money(item.subtotal, detail.currency)}</span>
+          </li>)}
+        </ul>
+        <p className="cart-total"><span>Total</span><strong>{money(detail.total, detail.currency)}</strong></p>
+      </> : <p className="muted" role="status">Cargando detalle…</p>}
+    </> : listError ? <p className="error" role="alert">{listError}</p> : orders ? (
+      orders.length ? <ul className="cart-list">
+        {orders.map((order) => <li key={order.id}>
+          <div>
+            <strong>{order.number}</strong>
+            <small><time dateTime={order.createdAt}>{orderDate.format(new Date(order.createdAt))}</time></small>
+            <span>{money(order.total, order.currency)}</span>
+          </div>
+          <button type="button" aria-label={`Ver orden ${order.number}`} onClick={() => setSelection(order.id)}>Ver detalle</button>
+        </li>)}
+      </ul> : <p className="muted">Todavía no hay órdenes en esta sesión.</p>
+    ) : <p className="muted" role="status">Cargando órdenes…</p>}
+  </section>;
+}
 
 function ComparisonTable({ products }: { products: CatalogDetail[] }) {
   const fields = [...new Set(products.flatMap((product) => product.specs.map(({ name }) => name)))];
@@ -351,12 +415,7 @@ export function Shopping() {
             </> : <p className="muted">Tu carrito está vacío.</p>}
           </section>
         )}
-        {view === "orders" && <section className="receipt" aria-labelledby="orders-title">
-          <h2 id="orders-title">Órdenes</h2>
-          {order ? <p className="notice" role="status">
-            Orden <strong>{order.number}</strong> confirmada por {money(order.total, order.currency)}. {deliveryLabels[order.deliveryMode]}.
-          </p> : <p className="muted">Todavía no hay una orden confirmada en esta visita.</p>}
-        </section>}
+        {view === "orders" && <OrderHistoryPanel confirmed={order} />}
         <aside className="purchase-panel">
           <section aria-labelledby="assistant-title">
             <h2 id="assistant-title">Asistente de compras</h2>
