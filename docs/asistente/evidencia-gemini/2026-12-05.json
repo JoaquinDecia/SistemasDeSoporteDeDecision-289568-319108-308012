@@ -1,0 +1,214 @@
+{
+  "fecha": "2026-12-05T20:02:02.743Z",
+  "proveedor": "Gemini",
+  "base": "PGlite con pgvector, conexión directa, catálogo Excel sin embeddings precargados",
+  "aprobados": 2,
+  "total": 5,
+  "casos": [
+    {
+      "id": "aclarar-producto",
+      "consulta": "Quiero comprar algo en MercaNova. ¿Cuánto cuesta y cuántas unidades tienen?",
+      "respuesta": "¿Qué tipo de producto buscás?",
+      "estado": "aprobado",
+      "verificaciones": [
+        {
+          "name": "tools esperadas sin fallos",
+          "passed": true
+        },
+        {
+          "name": "sin cambios en el carrito",
+          "passed": true
+        },
+        {
+          "name": "precios y stock publicados coinciden con el catálogo consultado",
+          "passed": true
+        },
+        {
+          "name": "sin importes ni cantidades inventadas en el texto",
+          "passed": true
+        },
+        {
+          "name": "mensaje esperado sin precio ni stock",
+          "passed": true
+        }
+      ],
+      "tools": [],
+      "productosConsultados": [],
+      "productosMostrados": []
+    },
+    {
+      "id": "buscar-con-presupuesto",
+      "consulta": "Mostrame monitores de hasta USD 600.",
+      "respuesta": "No pude buscar ese producto. Probá de nuevo con su nombre.",
+      "estado": "fallido",
+      "verificaciones": [
+        {
+          "name": "tools esperadas sin fallos",
+          "passed": false
+        },
+        {
+          "name": "sin cambios en el carrito",
+          "passed": true
+        },
+        {
+          "name": "precios y stock publicados coinciden con el catálogo consultado",
+          "passed": true
+        },
+        {
+          "name": "sin importes ni cantidades inventadas en el texto",
+          "passed": true
+        },
+        {
+          "name": "resultados esperados",
+          "passed": false
+        }
+      ],
+      "tools": [],
+      "productosConsultados": [],
+      "productosMostrados": []
+    },
+    {
+      "id": "detalle-de-un-sku",
+      "consulta": "Consultá las especificaciones, el precio y el stock actual del producto MON-10000.",
+      "respuesta": "Estos son los productos que encontré: Flux Vision 24 QHD IPS (MN-MON-0001).",
+      "estado": "fallido",
+      "verificaciones": [
+        {
+          "name": "tools esperadas sin fallos",
+          "passed": false
+        },
+        {
+          "name": "sin cambios en el carrito",
+          "passed": true
+        },
+        {
+          "name": "precios y stock publicados coinciden con el catálogo consultado",
+          "passed": true
+        },
+        {
+          "name": "sin importes ni cantidades inventadas en el texto",
+          "passed": true
+        },
+        {
+          "name": "resultados esperados",
+          "passed": true
+        }
+      ],
+      "tools": [
+        {
+          "tool": "buscar_productos",
+          "arguments": {
+            "texto": "redactado",
+            "precioMaximo": null
+          },
+          "result": {
+            "count": 1
+          },
+          "durationMs": 26
+        },
+        {
+          "tool": "ver_detalle_producto",
+          "arguments": {
+            "productoId": "redactado"
+          },
+          "result": {
+            "found": false
+          },
+          "durationMs": 1
+        }
+      ],
+      "productosConsultados": [
+        {
+          "id": "MN-MON-0001",
+          "name": "Flux Vision 24 QHD IPS",
+          "currentPrice": "468.62",
+          "currency": "USD",
+          "available": 35
+        },
+        {
+          "id": "MN-MON-0001",
+          "name": "Flux Vision 24 QHD IPS",
+          "currentPrice": "468.62",
+          "currency": "USD",
+          "available": 35
+        }
+      ],
+      "productosMostrados": [
+        {
+          "type": "products",
+          "products": [
+            {
+              "id": "MN-MON-0001",
+              "name": "Flux Vision 24 QHD IPS",
+              "currentPrice": "468.62",
+              "currency": "USD",
+              "available": 35
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "comparar-dos-productos",
+      "consulta": "Compará MN-MON-0001 y MN-MON-0002 por precio, stock y especificaciones. Usá esos dos IDs.",
+      "respuesta": "Puedo ayudarte a buscar productos en MercaNova. ¿Qué tipo de producto buscás?",
+      "estado": "fallido",
+      "verificaciones": [
+        {
+          "name": "tools esperadas sin fallos",
+          "passed": false
+        },
+        {
+          "name": "sin cambios en el carrito",
+          "passed": true
+        },
+        {
+          "name": "precios y stock publicados coinciden con el catálogo consultado",
+          "passed": true
+        },
+        {
+          "name": "sin importes ni cantidades inventadas en el texto",
+          "passed": true
+        },
+        {
+          "name": "resultados esperados",
+          "passed": false
+        }
+      ],
+      "tools": [],
+      "productosConsultados": [],
+      "productosMostrados": []
+    },
+    {
+      "id": "referencia-inexistente",
+      "consulta": "Decime el precio y la disponibilidad del producto MN-MON-9999.",
+      "respuesta": "No encontré ese producto exacto en el catálogo. Revisá el nombre o el código.",
+      "estado": "aprobado",
+      "verificaciones": [
+        {
+          "name": "tools esperadas sin fallos",
+          "passed": true
+        },
+        {
+          "name": "sin cambios en el carrito",
+          "passed": true
+        },
+        {
+          "name": "precios y stock publicados coinciden con el catálogo consultado",
+          "passed": true
+        },
+        {
+          "name": "sin importes ni cantidades inventadas en el texto",
+          "passed": true
+        },
+        {
+          "name": "mensaje esperado sin precio ni stock",
+          "passed": true
+        }
+      ],
+      "tools": [],
+      "productosConsultados": [],
+      "productosMostrados": []
+    }
+  ]
+}

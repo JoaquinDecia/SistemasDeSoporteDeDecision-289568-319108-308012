@@ -19,3 +19,15 @@ npm run eval:gemini
 Se prueban cinco consultas independientes: aclaración de un pedido ambiguo, búsqueda con presupuesto, detalle por SKU, comparación y referencia inexistente. El script usa el mismo asistente, adaptador de Gemini y catálogo que la aplicación. Cada caso registra las tools ejecutadas y contrasta los precios y el stock mostrados con las lecturas del catálogo. Los casos sin resultados comprueban que el asistente no afirma un precio ni disponibilidad. La evaluación no modifica el carrito ni registra órdenes.
 
 El comando guarda un JSON con fecha, resultado por caso, respuesta, trazas redactadas y datos utilizados en `reports/gemini/`. Termina con código 1 si falta configuración, falla una verificación o el proveedor no responde. El registro «sin ejecutar» indica que no se llamó a Gemini. Los informes locales se excluyen de Git y la evaluación no corre en CI.
+
+### Ejecución del 5 de diciembre de 2026
+
+**Resultado: 2 de 5 casos aprobados.** Se usó Gemini real y el Excel del repositorio cargado en una base local efímera de PGlite con pgvector, sin embeddings precargados. El motor de Docker no estaba disponible. [Informe de ejecución](evidencia-gemini/2026-12-05.json)
+
+| Caso | Resultado observado |
+| --- | --- |
+| Solicitud ambigua | Pidió el tipo de producto sin publicar precio ni stock. |
+| Búsqueda con presupuesto | No llamó a `buscar_productos` ni devolvió resultados. |
+| Detalle por SKU | Encontró el producto y mostró el precio y el stock del catálogo. La tool de detalle no devolvió datos. |
+| Comparación | Pidió el tipo de producto pese a que la consulta incluía dos IDs. No llamó a la tool de comparación. |
+| Referencia inexistente | Indicó que no encontró el producto sin publicar precio ni stock. |
