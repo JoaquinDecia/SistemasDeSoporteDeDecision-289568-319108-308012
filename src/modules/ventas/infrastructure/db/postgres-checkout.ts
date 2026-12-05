@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { prices, products } from "@/modules/catalogo/infrastructure/db/schema";
-import { EMPTY_CART, type Cart, type CartChange, type Checkout } from "@/modules/ventas/application/checkout";
+import { EMPTY_CART, type Cart, type CartChange, type Checkout, type DeliveryMode } from "@/modules/ventas/application/checkout";
 import { ShoppingCart, type CartLine } from "@/modules/ventas/domain/cart";
 import { calculateTotals, planStockDeduction } from "@/modules/ventas/domain/checkout";
 import { DomainError } from "@/shared/domain/domain-error";
@@ -64,7 +64,7 @@ export class PostgresCheckout implements Checkout {
     });
   }
 
-  async confirm(sessionId: string, cartToken: string) {
+  async confirm(sessionId: string, cartToken: string, deliveryMode: DeliveryMode) {
     return this.db.transaction(async (tx) => {
       const cartId = await lockCart(tx, sessionId);
       if (!cartId) throw new DomainError("CARRITO_VACIO", "El carrito está vacío.");
@@ -100,7 +100,7 @@ export class PostgresCheckout implements Checkout {
 
       const { total, subtotals } = calculateTotals(items);
       const currency = items[0].currency;
-      const [order] = await tx.insert(orders).values({ sessionId, currency, total })
+      const [order] = await tx.insert(orders).values({ sessionId, currency, total, deliveryMode })
         .returning({ id: orders.id, number: orders.number });
       await tx.insert(orderItems).values(items.map((item, index) => ({
         orderId: order.id, productId: item.productId, sku: item.sku, productName: item.name,
@@ -108,7 +108,7 @@ export class PostgresCheckout implements Checkout {
       })));
       await tx.delete(carts).where(eq(carts.id, cartId));
 
-      return { number: `ORD-${String(order.number).padStart(6, "0")}`, total, currency };
+      return { number: `ORD-${String(order.number).padStart(6, "0")}`, total, currency, deliveryMode };
     });
   }
 }
