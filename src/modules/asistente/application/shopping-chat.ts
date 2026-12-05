@@ -53,6 +53,14 @@ function asksToCompare(message: string): boolean {
   return /\b(?:compara(?:r|me|cion)?|compare|diferencias?)\b/i.test(message.normalize("NFD").replace(/\p{M}/gu, ""));
 }
 
+function comparisonReferences(message: string, history: ChatMessage[]) {
+  const codes = (text: string) => [...new Set(text.toUpperCase().match(/\bMN-[A-Z0-9]+-\d+\b/g))];
+  const current = codes(message);
+  if (current.length || !/\b(?:(?:es[oa]s|est[oa]s|l[oa]s) dos|amb[oa]s)\b/i.test(message)) return current;
+  const previous = history.findLast(({ role }) => role === "user");
+  return previous && asksToCompare(previous.content) ? codes(previous.content) : current;
+}
+
 function normalizeUse(value?: string | null) {
   return value?.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join(" ");
 }
@@ -82,10 +90,17 @@ function productCard(
   return { id, name, currentPrice, currency, available, reason };
 }
 
-function comparisonReply(products: CatalogDetail[]): string {
+function comparisonReply(products: CatalogDetail[], byStock: boolean): string {
   if (products.length < 2) return "No pude encontrar todos los productos. Indicame los IDs que querés comparar.";
   const available = products.filter((product) => product.available > 0);
   if (!available.length) return "Ninguna de las opciones comparadas tiene stock.";
+  if (byStock) {
+    const maximum = Math.max(...available.map((product) => product.available));
+    const highest = available.filter((product) => product.available === maximum);
+    return highest.length === 1
+      ? highest[0].name + " tiene más stock en esta comparación. Mirá la disponibilidad en la tabla."
+      : "Hay un empate en la mayor disponibilidad. Mirá el stock de cada opción en la tabla.";
+  }
   if (available.length === 1) return available[0].name + " es la única opción disponible de la comparación.";
   if (available.some((product) => product.currency !== available[0].currency)) {
     return "Las opciones disponibles tienen precios en monedas distintas. Compará las especificaciones de la tabla.";
@@ -198,10 +213,12 @@ export async function prepareShoppingChat(
     incompleteComparison?: boolean;
     change?: CartChange;
   } = {};
-  const messages: ChatMessage[] = [...(options?.history.slice(-HISTORY_WINDOW) ?? []), { role: "user", content: message }];
-  const compareRequested = asksToCompare(message);
+  const history = options?.history.slice(-HISTORY_WINDOW) ?? [];
+  const messages: ChatMessage[] = [...history, { role: "user", content: message }];
+  const byStock = /\b(?:m[aá]s (?:stock|unidades|disponibilidad)|mayor (?:stock|disponibilidad))\b/i.test(message);
+  const compareRequested = asksToCompare(message) || (byStock && /\bcu[aá]l(?:es)?\b/i.test(message));
   const comparisonIds = compareRequested && catalog.detail
-    ? compareInput.shape.productoIds.safeParse([...new Set(message.toUpperCase().match(/\bMN-[A-Z0-9]+-\d+\b/g))]).data
+    ? compareInput.shape.productoIds.safeParse(comparisonReferences(message, history)).data
     : undefined;
   const need = await model.structuredChat({
     system: [
@@ -367,7 +384,7 @@ export async function prepareShoppingChat(
   if (outcome.change) {
     reply = "Agregué el producto al carrito. Podés revisar el importe y confirmar la compra.";
   } else if (outcome.comparison) {
-    reply = comparisonReply(outcome.comparison);
+    reply = comparisonReply(outcome.comparison, byStock);
     if (outcome.incompleteComparison && outcome.comparison.length >= 2) reply += " No encontré todos los productos solicitados.";
   } else if (outcome.products) {
     reply = outcome.products.length > 0
