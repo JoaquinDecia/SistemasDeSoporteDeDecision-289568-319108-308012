@@ -7,7 +7,13 @@ export async function readChatStream(stream: ReadableStream<Uint8Array>, onEvent
   let completed = false;
   function parse(line: string) {
     if (!line.trim()) return;
-    const event = JSON.parse(line) as ChatEvent;
+    let event: ChatEvent;
+    try {
+      event = JSON.parse(line) as ChatEvent;
+    } catch {
+      throw new Error("La respuesta del asistente no se pudo leer.");
+    }
+    if (!event || typeof event.type !== "string") throw new Error("La respuesta del asistente no se pudo leer.");
     if (event.type === "error") throw new Error(event.message);
     if (event.type === "done") completed = true;
     onEvent(event);

@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
-import { AiError, type TranscriptionModel } from "@/shared/application/ai-models";
+import type { TranscriptionModel } from "@/shared/application/ai-models";
 import { GeminiModel } from "@/shared/infrastructure/ai/gemini";
+import { apiError, unexpectedResponse } from "../api-error";
 
 const MAX_AUDIO_BYTES = 2 * 1024 * 1024;
 const supportedTypes = new Set(["audio/webm", "audio/ogg", "audio/mp4", "audio/m4a", "audio/wav"]);
 const headers = { "Cache-Control": "no-store" };
 
-function fail(error: string, status: number) {
-  return NextResponse.json({ error }, { status, headers });
-}
+const sizeMessage = "La grabación es demasiado grande. Probá con una consulta más breve.";
+const emptyMessage = "La grabación está vacía. Probá de nuevo.";
 
 async function readAudio(body: ReadableStream<Uint8Array>) {
   const reader = body.getReader();
@@ -32,23 +32,25 @@ async function readAudio(body: ReadableStream<Uint8Array>) {
 
 export async function POST(request: Request) {
   const mediaType = request.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
-  if (!mediaType || !supportedTypes.has(mediaType)) return fail("El formato de audio no es compatible.", 415);
-  const sizeMessage = "La grabación es demasiado grande. Probá con una consulta más breve.";
-  if (Number(request.headers.get("content-length")) > MAX_AUDIO_BYTES) return fail(sizeMessage, 413);
-  if (!request.body) return fail("La grabación está vacía. Probá de nuevo.", 400);
+  if (!mediaType || !supportedTypes.has(mediaType)) {
+    return apiError(415, "FORMATO_INVALIDO", "El formato de audio no es compatible.");
+  }
+  if (Number(request.headers.get("content-length")) > MAX_AUDIO_BYTES) return apiError(413, "AUDIO_DEMASIADO_GRANDE", sizeMessage);
+  if (!request.body) return apiError(400, "AUDIO_VACIO", emptyMessage);
 
   try {
     const data = await readAudio(request.body);
-    if (!data) return fail(sizeMessage, 413);
-    if (!data.byteLength) return fail("La grabación está vacía. Probá de nuevo.", 400);
+    if (!data) return apiError(413, "AUDIO_DEMASIADO_GRANDE", sizeMessage);
+    if (!data.byteLength) return apiError(400, "AUDIO_VACIO", emptyMessage);
 
     const transcription: TranscriptionModel = new GeminiModel();
     const text = (await transcription.transcribe({ data, mediaType: mediaType === "audio/mp4" ? "audio/m4a" : mediaType })).trim();
-    if (!text) return fail("No se detectó voz en la grabación. Probá de nuevo.", 422);
-    if (text.length > 1000) return fail("La transcripción es demasiado larga. Grabá una consulta más breve.", 422);
+    if (!text) return apiError(422, "AUDIO_SIN_VOZ", "No se detectó voz en la grabación. Probá de nuevo.");
+    if (text.length > 1000) {
+      return apiError(422, "TRANSCRIPCION_DEMASIADO_LARGA", "La transcripción es demasiado larga. Grabá una consulta más breve.");
+    }
     return NextResponse.json({ text }, { headers });
   } catch (error) {
-    if (error instanceof AiError) return fail(error.message, error.code === "IA_CUOTA" ? 429 : 503);
-    return fail("No se pudo transcribir el audio. Probá de nuevo.", 500);
+    return unexpectedResponse(error, "No se pudo transcribir el audio. Probá de nuevo.");
   }
 }

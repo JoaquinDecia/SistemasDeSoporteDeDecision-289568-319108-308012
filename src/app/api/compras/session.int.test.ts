@@ -61,8 +61,13 @@ describe("confirmación del checkout", () => {
 
       const changed = await changeCart(cookieId!, { action: "setQuantity", productId: product.id, quantity: 2 });
       const { cart: updated }: { cart: Cart } = await changed.json();
-      expect((await confirm(cart.token!, "pickup")).status).toBe(409);
+      const rejected = await confirm(cart.token!, "pickup");
+      expect(rejected.status).toBe(409);
+      expect(await rejected.json()).toMatchObject({ code: "CARRITO_CAMBIO" });
       expect(await db.select().from(orders).where(orderFilter)).toEqual([]);
+      expect(await db.select().from(inventory).where(eq(inventory.productId, product.id)))
+        .toEqual(expect.arrayContaining(stock));
+      expect(await (await visit(cookieId)).response.json()).toMatchObject({ cart: updated });
 
       const result = await confirm(updated.token!, "pickup");
       expect(result.status).toBe(200);

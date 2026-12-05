@@ -18,4 +18,4 @@ export type ChatEvent =
   | { type: "products"; products: ProductCard[] }
   | { type: "comparison"; products: CatalogDetail[] }
   | { type: "done"; reply: string; cart: Cart }
-  | { type: "error"; message: string };
+  | { type: "error"; code: string; message: string };
