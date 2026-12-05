@@ -98,7 +98,7 @@ export async function POST(request: NextRequest) {
         search: (filters) => new PostgresCatalogSearch(db, model, "hybrid").search(filters),
         detail: (id) => browsing.detail(id),
         exact: (reference) => browsing.exact(reference),
-        alternatives: (id, maxPrice) => browsing.alternatives(id, maxPrice),
+        alternatives: (id, filters) => browsing.alternatives(id, filters),
       },
       conversations: new PostgresConversations(db),
       readCart: () => new PostgresCheckout(db).read(session.id),

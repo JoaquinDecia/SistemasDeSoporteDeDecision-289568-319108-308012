@@ -1,8 +1,9 @@
-import { and, asc, desc, eq, gt, lte, or, sql } from "drizzle-orm";
-import type { BrowseFilters, CatalogBrowse, ExactCatalogReference } from "@/modules/catalogo/application/browse-catalog";
+import { and, asc, desc, eq, lte, or, sql } from "drizzle-orm";
+import type { AlternativeFilters, BrowseFilters, CatalogBrowse, ExactCatalogReference } from "@/modules/catalogo/application/browse-catalog";
 import { productAvailability } from "@/modules/ventas/infrastructure/db/schema";
 import type { Database } from "@/shared/infrastructure/db/client";
 import { catalogText } from "./catalog-text";
+import { purchasableProducts } from "./purchasable-products";
 import { brands, categories, prices, productRelations, productSpecs, products } from "./schema";
 
 const selection = {
@@ -58,14 +59,15 @@ export class PostgresCatalogBrowse implements CatalogBrowse {
     return { kind: "ambiguous", candidates: candidates.map(({ id, sku }) => ({ id, sku })) };
   }
 
-  alternatives(id: string, maxPrice?: number) {
+  alternatives(id: string, filters: AlternativeFilters = {}) {
     return this.db.select(selection).from(productRelations)
       .innerJoin(products, eq(products.id, productRelations.relatedProductId))
+      .innerJoin(brands, eq(products.brandId, brands.id))
+      .innerJoin(categories, eq(products.categoryId, categories.id))
       .innerJoin(prices, eq(prices.productId, products.id))
       .innerJoin(productAvailability, eq(productAvailability.productId, products.id))
       .where(and(eq(productRelations.productId, id), eq(productRelations.relationType, "alternative_to"),
-        eq(products.active, true), gt(productAvailability.availableQty, 0),
-        maxPrice === undefined ? undefined : lte(prices.currentPrice, String(maxPrice))))
+        purchasableProducts(filters)))
       .orderBy(desc(productRelations.strength), asc(products.id)).limit(4);
   }
 
