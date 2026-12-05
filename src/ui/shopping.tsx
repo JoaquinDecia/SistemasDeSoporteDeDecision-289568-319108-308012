@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ProductCard } from "@/modules/asistente/application/conversation";
 import type { ChatMessage } from "@/shared/application/ai-models";
 import { readChatStream } from "./chat-stream";
@@ -139,6 +139,7 @@ export function Shopping() {
   const [options, setOptions] = useState<CatalogOptions>({ categories: [], brands: [] });
   const [detail, setDetail] = useState<CatalogDetail>();
   const [products, setProducts] = useState<CatalogProduct[]>([]);
+  const appliedCatalogUrl = useRef("/api/compras");
   const [cart, setCart] = useState<Cart>(EMPTY_CART);
   const [checkoutReview, setCheckoutReview] = useState<{ token: string; deliveryMode: DeliveryMode }>();
   const review = checkoutReview?.token === cart.token ? checkoutReview : undefined;
@@ -180,8 +181,10 @@ export function Shopping() {
     }
     setDetail(undefined);
 
+    const url = `/api/compras?${params}`;
     try {
-      const result = await request<CatalogResult>(`/api/compras?${params}`);
+      const result = await request<CatalogResult>(url);
+      appliedCatalogUrl.current = url;
       setOptions(result.options);
       setProducts(result.products);
       setCart(result.cart);
@@ -285,9 +288,18 @@ export function Shopping() {
       setOrder(result.order);
       setView("orders");
       setCart(EMPTY_CART);
+      setDetail(undefined);
       setCheckoutReview(undefined);
       setCartNotice("");
       setStatus("");
+      const refreshed = await request<CatalogResult>(appliedCatalogUrl.current).catch(() => null);
+      if (refreshed) {
+        setProducts(refreshed.products);
+        setCart(refreshed.cart);
+      } else {
+        setProducts([]);
+        setError("La compra está confirmada. Volvé a buscar para actualizar el catálogo.");
+      }
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "No se pudo confirmar la compra.");
       setCheckoutReview(undefined);
