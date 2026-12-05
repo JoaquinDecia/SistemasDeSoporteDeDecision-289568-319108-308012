@@ -28,4 +28,9 @@ describe("lector del chat en streaming", () => {
     await expect(readChatStream(chunks({ type: "status", message: "Buscando…" }), () => {}))
       .rejects.toThrow("La respuesta se interrumpió");
   });
+
+  it("describe una respuesta ilegible sin mostrar un error del parser", async () => {
+    const stream = new Response("<html>Offline</html>").body!;
+    await expect(readChatStream(stream, () => {})).rejects.toThrow("La respuesta del asistente no se pudo leer.");
+  });
 });

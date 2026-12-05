@@ -45,9 +45,9 @@ describe("transcripción de la consulta", () => {
 
     const silent = await upload(new Uint8Array([1]));
     expect(silent.status).toBe(422);
-    expect(await silent.json()).toMatchObject({ error: expect.stringMatching(/voz/) });
+    expect(await silent.json()).toMatchObject({ code: "AUDIO_SIN_VOZ", error: expect.stringMatching(/voz/) });
     const failed = await upload(new Uint8Array([1]));
     expect(failed.status).toBe(503);
-    expect(await failed.json()).toMatchObject({ error: expect.stringMatching(/Gemini/) });
+    expect(await failed.json()).toMatchObject({ code: "IA_NO_DISPONIBLE", error: expect.stringMatching(/Gemini/) });
   });
 });
