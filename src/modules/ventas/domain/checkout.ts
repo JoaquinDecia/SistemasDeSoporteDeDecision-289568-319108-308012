@@ -71,6 +71,10 @@ export function calculateTotals(items: readonly ChargedItem[]): { subtotals: str
   };
 }
 
+export function formatOrderNumber(number: number) {
+  return `ORD-${String(number).padStart(6, "0")}`;
+}
+
 function formatCents(cents: bigint) {
   return `${cents / BigInt(100)}.${String(cents % BigInt(100)).padStart(2, "0")}`;
 }
