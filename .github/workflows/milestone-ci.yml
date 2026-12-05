@@ -67,3 +67,19 @@ jobs:
 
       - name: Correr tests de integración
         run: npm run test:int
+
+      - name: Instalar Chromium para las pruebas E2E
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: Correr pruebas E2E de compra
+        env:
+          E2E_DATABASE_URL: ${{ env.DATABASE_URL }}
+        run: npm run test:e2e
+
+      - name: Guardar reporte E2E
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: reporte-e2e
+          path: playwright-report/
+          if-no-files-found: ignore
