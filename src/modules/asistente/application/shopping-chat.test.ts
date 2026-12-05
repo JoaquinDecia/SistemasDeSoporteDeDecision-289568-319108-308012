@@ -189,6 +189,21 @@ describe("herramientas de lectura", () => {
 });
 
 describe("interpretación de la consulta", () => {
+  it("ofrece herramientas de búsqueda sin habilitar mutaciones en una consulta informativa", async () => {
+    const model: ToolChatModel = {
+      async chat() { throw new Error("No se esperaba texto libre"); },
+      async structuredChat(call) {
+        if (Object.keys(call.tools).length === 0) {
+          return call.output.parse({ tipoProducto: "monitor", uso: null, presupuestoMaximo: null, faltantes: [] });
+        }
+        expect(Object.keys(call.tools)).toEqual(["buscar_productos"]);
+        return call.output.parse({ faltaTipoDeProducto: false });
+      },
+    };
+
+    await prepareShoppingChat("¿Qué monitores venden?", model, { search: async () => [] });
+  });
+
   it("pide el dato faltante antes de permitir búsquedas o cambios del carrito", async () => {
     const search = vi.fn(async () => []);
     const model: ToolChatModel = {
