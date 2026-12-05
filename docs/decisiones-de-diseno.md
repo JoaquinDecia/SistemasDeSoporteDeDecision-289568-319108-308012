@@ -50,6 +50,7 @@ Cada decisión se tomó eligiendo entre tres alternativas, comparadas por mérit
 | 40 | Ventas | Ítems de orden con copia de datos + referencia | Vigente |
 | 41 | Persistencia | Claves del catálogo: ids del dataset | Vigente |
 | 42 | CI | Workflow para PR hacia `main` y job limitado al `develop` del repositorio | Vigente |
+| 43 | Checkout | Destinatario ficticio y modalidad de entrega simulada | Vigente |
 
 ---
 
@@ -693,3 +694,18 @@ Cada decisión se tomó eligiendo entre tres alternativas, comparadas por mérit
 **Trade-offs.** GitHub registra una ejecución omitida para PR hacia `main` con otro origen.
 
 **Historial.** En la #62 se acordó mantener el filtro del job y documentar la distinción.
+
+## 43. Checkout con datos de demostración
+
+**Problema.** Definir datos mínimos para completar y revisar la compra ficticia (RF-11 a RF-13, #24).
+
+**Alternativas.**
+- *Destinatario de demostración y modalidad de entrega*: el usuario elige entre envío y retiro simulados y revisa los productos y el total.
+- *Perfil de demostración con dirección predefinida*: aporta una dirección al resumen y requiere mantener los perfiles de prueba.
+- *Formulario de texto libre*: permite practicar la carga de datos y abre la posibilidad de recibir datos personales reales.
+
+**Decisión.** Usar un destinatario fijo de demostración y guardar la modalidad elegida en la orden. El formulario abre un resumen con los datos y el total. El botón Confirmar compra envía la modalidad y la versión revisada del carrito.
+
+**Justificación.** Los valores del formulario son datos de prueba. El resumen permite revisar el importe y la modalidad antes de registrar la orden.
+
+**Trade-offs.** La modalidad es informativa. El cálculo de disponibilidad y el orden de descuento por depósito se rigen por las decisiones 13 y 14.

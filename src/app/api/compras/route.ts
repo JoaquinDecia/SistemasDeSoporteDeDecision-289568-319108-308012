@@ -6,7 +6,7 @@ import { PostgresCatalogBrowse } from "@/modules/catalogo/infrastructure/db/cata
 import { PostgresConversations } from "@/modules/asistente/infrastructure/db/postgres-conversations";
 import { chatResponse } from "./chat-response";
 import { PostgresCatalogSearch } from "@/modules/catalogo/infrastructure/db/catalog-search";
-import { EMPTY_CART } from "@/modules/ventas/application/checkout";
+import { DELIVERY_MODES, EMPTY_CART } from "@/modules/ventas/application/checkout";
 import { PostgresCheckout } from "@/modules/ventas/infrastructure/db/postgres-checkout";
 import { AiError } from "@/shared/application/ai-models";
 import { DomainError } from "@/shared/domain/domain-error";
@@ -25,7 +25,11 @@ const filters = z.object({
 });
 const action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("chat"), message: z.string().trim().min(1).max(1000) }),
-  z.object({ action: z.literal("confirm"), cartToken: z.string().regex(/^[a-f0-9]{64}$/) }),
+  z.object({
+    action: z.literal("confirm"),
+    cartToken: z.string().regex(/^[a-f0-9]{64}$/),
+    deliveryMode: z.enum(DELIVERY_MODES),
+  }),
   z.object({ action: z.literal(["add", "setQuantity"]), productId: filters.shape.productId.unwrap(), quantity: z.int().positive() }),
   z.object({ action: z.literal("remove"), productId: filters.shape.productId.unwrap() }),
 ]);
@@ -80,8 +84,8 @@ export async function POST(request: NextRequest) {
     const sessionId = readSession(request);
     if (parsed.data.action === "confirm") {
       if (!sessionId) throw new DomainError("CARRITO_VACIO", "El carrito está vacío.");
-      const order = await new PostgresCheckout(db).confirm(sessionId, parsed.data.cartToken);
-      return NextResponse.json({ order });
+      const order = await new PostgresCheckout(db).confirm(sessionId, parsed.data.cartToken, parsed.data.deliveryMode);
+      return withSession(NextResponse.json({ order }), request);
     }
 
     const session = await resolveSession(db, sessionId);
