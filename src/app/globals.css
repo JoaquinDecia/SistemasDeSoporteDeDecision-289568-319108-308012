@@ -94,6 +94,7 @@ h2 { margin-bottom: 1rem; line-height: 1.2; font-size: 1.3rem; letter-spacing: -
 .purchase-panel { display: grid; gap: 1.25rem; padding: 1.25rem; border-radius: 0.75rem; background: var(--panel); }
 .chat-form { display: grid; gap: 0.55rem; }
 .chat-form button { justify-self: start; }
+.voice-controls { display: grid; justify-items: start; gap: 0.45rem; margin-top: 0.55rem; }
 .receipt { padding: 1rem; border: 1px solid var(--line); border-radius: 0.55rem; background: #fff; }
 .cart-list li { flex-wrap: wrap; align-items: center; padding-block: 0.65rem; border-bottom: 1px solid var(--line); }
 .cart-list small { display: block; color: var(--muted); }
