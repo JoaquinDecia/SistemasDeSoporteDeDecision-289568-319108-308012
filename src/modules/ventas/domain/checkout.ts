@@ -3,6 +3,20 @@ import { DomainError } from "@/shared/domain/domain-error";
 type WarehouseStock = { warehouseId: string; onHand: number; reserved: number };
 type StockDeduction = { warehouseId: string; quantity: number };
 type ChargedItem = { unitPrice: string; quantity: number };
+type OrderLine = ChargedItem & { productId: string };
+type ProductStock = WarehouseStock & { productId: string };
+
+export class Order {
+  constructor(
+    private readonly cartId: string,
+    _items: OrderLine[],
+    _stock: ProductStock[],
+  ) {}
+
+  confirm(orderId: string) {
+    return { type: "OrdenConfirmada", orderId, cartId: this.cartId, deductions: [] };
+  }
+}
 
 export function requireQuantity(quantity: number) {
   if (!Number.isSafeInteger(quantity) || quantity < 1) {
