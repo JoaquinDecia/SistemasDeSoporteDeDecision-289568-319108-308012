@@ -77,4 +77,35 @@ describe("GeminiModel", () => {
     })).resolves.toEqual({ faltaTipoDeProducto: true });
     expect(String(request.mock.calls[0]?.[0])).toContain("streamGenerateContent");
   });
+
+  it("exige las herramientas de lectura en orden y luego permite cerrar con la salida estructurada", async () => {
+    function answer(parts: object[]) {
+      return Response.json({ candidates: [{ content: { role: "model", parts }, finishReason: "STOP" }] });
+    }
+    const request = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(answer([{ functionCall: { name: "buscar", args: {} } }]))
+      .mockResolvedValueOnce(answer([{ functionCall: { name: "detalle", args: {} } }]))
+      .mockResolvedValueOnce(answer([{ text: '{"listo":true}' }]));
+    const model = new GeminiModel("clave-de-prueba", request);
+    let found = false;
+
+    await expect(model.structuredChat({
+      system: "Consultá el catálogo y devolvé el resultado.",
+      messages: [{ role: "user", content: "Buscá el monitor y consultá su detalle." }],
+      output: z.object({ listo: z.boolean() }),
+      tools: {
+        buscar: { description: "Busca productos", inputSchema: z.object({}), required: () => true,
+          async execute() { found = true; return { id: "MON-1" }; } },
+        detalle: { description: "Lee el detalle", inputSchema: z.object({}), after: "buscar", required: () => found,
+          async execute() { return { id: "MON-1", available: 2 }; } },
+      },
+    })).resolves.toEqual({ listo: true });
+
+    const configuration = request.mock.calls.map(([, options]) =>
+      JSON.parse(String(options?.body)).toolConfig?.functionCallingConfig);
+    expect(configuration.slice(0, 2)).toEqual([
+      { mode: "ANY", allowedFunctionNames: ["buscar"] },
+      { mode: "ANY", allowedFunctionNames: ["detalle"] },
+    ]);
+  });
 });
