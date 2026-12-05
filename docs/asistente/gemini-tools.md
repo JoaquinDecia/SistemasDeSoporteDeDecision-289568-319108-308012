@@ -7,3 +7,15 @@ El adaptador usa `generateText` con `Output.object`. En los primeros pasos manti
 Para repetir la verificación con Gemini real, configurá `GEMINI_API_KEY` en el entorno y ejecutá `npm run test:gemini-tools`. Los tests de integración ejecutan el recorrido de compra con el modelo simulado.
 
 En el recorrido mínimo, el modelo busca productos y solicita agregarlos al carrito. El sitio muestra los productos y los importes que devolvió la base de datos. La confirmación de compra se ejecuta mediante el botón del carrito y crea la orden en PostgreSQL.
+
+## Evaluación del asistente con Gemini real
+
+Con el catálogo del Excel cargado en PostgreSQL con pgvector, configurá `DATABASE_URL` y `GEMINI_API_KEY` en el entorno o en el `.env` local. Si necesitás preparar la base, ejecutá `npm run db:bootstrap`. Después ejecutá a pedido:
+
+```bash
+npm run eval:gemini
+```
+
+Se prueban cinco consultas independientes: aclaración de un pedido ambiguo, búsqueda con presupuesto, detalle por SKU, comparación y referencia inexistente. El script usa el mismo asistente, adaptador de Gemini y catálogo que la aplicación. Cada caso registra las tools ejecutadas y contrasta los precios y el stock mostrados con las lecturas del catálogo. Los casos sin resultados comprueban que el asistente no afirma un precio ni disponibilidad. La evaluación no modifica el carrito ni registra órdenes.
+
+El comando guarda un JSON con fecha, resultado por caso, respuesta, trazas redactadas y datos utilizados en `reports/gemini/`. Termina con código 1 si falta configuración, falla una verificación o el proveedor no responde. El registro «sin ejecutar» indica que no se llamó a Gemini. Los informes locales se excluyen de Git y la evaluación no corre en CI.
