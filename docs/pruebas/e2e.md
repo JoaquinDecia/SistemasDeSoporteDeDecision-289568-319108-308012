@@ -11,6 +11,8 @@ Playwright abre la tienda en Chromium y usa el catálogo de PostgreSQL con pgvec
 
 El workflow del hito pasa la conexión de su PostgreSQL descartable a Playwright y publica el reporte HTML como artefacto `reporte-e2e` en los PR de `develop` a `main`.
 
+El caso de confirmación también verifica una caída de disponibilidad después de revisar la compra. En la base de pruebas reserva temporalmente las unidades disponibles, comprueba que la confirmación no modifica el inventario ni crea una orden y restaura las reservas al terminar. El reporte adjunta `confirmacion-sin-stock.png`.
+
 ## Evidencia para el documento técnico
 
 Ejecución local del 5 de diciembre de 2026 con Chromium y PostgreSQL 17 con pgvector. Pasaron los dos casos.
