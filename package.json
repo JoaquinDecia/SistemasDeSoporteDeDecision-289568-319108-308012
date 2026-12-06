@@ -15,7 +15,8 @@
     "test:int": "vitest run --config vitest.integration.config.mts",
     "test:e2e": "playwright test",
     "db:bootstrap": "tsx scripts/bootstrap-db.ts",
-    "test:gemini-tools": "tsx scripts/verify-gemini-tools.ts"
+    "test:gemini-tools": "tsx scripts/verify-gemini-tools.ts",
+    "eval:gemini": "tsx scripts/evaluate-shopping-assistant.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.130",

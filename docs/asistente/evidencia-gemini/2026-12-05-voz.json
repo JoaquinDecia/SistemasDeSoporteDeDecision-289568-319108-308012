@@ -1,0 +1,59 @@
+{
+  "fecha": "2026-12-05T22:36:39.450Z",
+  "estado": "aprobado",
+  "navegador": "Chromium",
+  "fuente": "micrófono simulado con audio sintético en inglés",
+  "proveedor": "Gemini",
+  "transcripcion": "I am looking for a monitor under $600.",
+  "limiteUsd": 600,
+  "productos": [
+    {
+      "id": "MN-MON-0030",
+      "currentPrice": "322.89",
+      "currency": "USD",
+      "available": 20
+    },
+    {
+      "id": "MN-MON-0005",
+      "currentPrice": "337.35",
+      "currency": "USD",
+      "available": 30
+    },
+    {
+      "id": "MN-MON-0029",
+      "currentPrice": "366.38",
+      "currency": "USD",
+      "available": 13
+    },
+    {
+      "id": "MN-MON-0010",
+      "currentPrice": "404.10",
+      "currency": "USD",
+      "available": 26
+    },
+    {
+      "id": "MN-MON-0003",
+      "currentPrice": "419.11",
+      "currency": "USD",
+      "available": 10
+    },
+    {
+      "id": "MN-MON-0017",
+      "currentPrice": "450.56",
+      "currency": "USD",
+      "available": 23
+    },
+    {
+      "id": "MN-MON-0014",
+      "currentPrice": "454.51",
+      "currency": "USD",
+      "available": 15
+    },
+    {
+      "id": "MN-MON-0001",
+      "currentPrice": "468.62",
+      "currency": "USD",
+      "available": 35
+    }
+  ]
+}

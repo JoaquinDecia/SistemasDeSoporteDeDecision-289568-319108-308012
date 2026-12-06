@@ -15,6 +15,7 @@ export type ChatTool = {
   description: string;
   inputSchema: ZodType;
   after?: string;
+  required?(): boolean;
   execute(input: unknown): Promise<unknown>;
 };
 

@@ -54,7 +54,11 @@ export class GeminiModel implements ToolChatModel, EmbeddingModel, Transcription
           const activeTools = entries
             .filter(([name, { after }]) => !usedTools.has(name) && (!after || usedTools.has(after)))
             .map(([name]) => name);
-          return { activeTools, toolChoice: activeTools.length > 0 ? "auto" as const : "none" as const };
+          const required = entries.find(([name, spec]) => activeTools.includes(name) && spec.required?.())?.[0];
+          const toolChoice = required
+            ? { type: "tool" as const, toolName: required }
+            : activeTools.length > 0 ? "auto" as const : "none" as const;
+          return { activeTools, toolChoice };
         },
         providerOptions: { google: { thinkingConfig: { thinkingLevel: "low" } } },
         maxRetries: 0,
