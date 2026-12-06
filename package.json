@@ -22,6 +22,7 @@
     "@ai-sdk/google": "^4.0.130",
     "ai": "^7.0.187",
     "drizzle-orm": "^0.45.4",
+    "music-metadata": "13.0.5",
     "next": "16.4.6",
     "postgres": "^4.1.1",
     "react": "19.3.0",
