@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { TranscriptionModel } from "@/shared/application/ai-models";
 import { GeminiModel } from "@/shared/infrastructure/ai/gemini";
 import { apiError, unexpectedResponse } from "../api-error";
+import { isValidRecording } from "./recording";
 
 const MAX_AUDIO_BYTES = 2 * 1024 * 1024;
 const supportedTypes = new Set(["audio/webm", "audio/ogg", "audio/mp4", "audio/m4a", "audio/wav"]);
@@ -42,6 +43,9 @@ export async function POST(request: Request) {
     const data = await readAudio(request.body);
     if (!data) return apiError(413, "AUDIO_DEMASIADO_GRANDE", sizeMessage);
     if (!data.byteLength) return apiError(400, "AUDIO_VACIO", emptyMessage);
+    if (!await isValidRecording(data, mediaType)) {
+      return apiError(422, "AUDIO_INVALIDO", "No se pudo leer la grabación. Grabá de nuevo en un formato de audio compatible.");
+    }
 
     const transcription: TranscriptionModel = new GeminiModel();
     const text = (await transcription.transcribe({ data, mediaType: mediaType === "audio/mp4" ? "audio/m4a" : mediaType })).trim();
