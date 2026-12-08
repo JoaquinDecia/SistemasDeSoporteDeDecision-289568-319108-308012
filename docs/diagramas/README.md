@@ -5,6 +5,14 @@ Fuentes `.drawio` de los diagramas del documento técnico. Siguen la skill `diag
 | Archivo | Contenido |
 |---------|-----------|
 | `00-paquetes-scaffold.drawio` | paquetes y capas del scaffold con las dependencias que permiten las reglas de ESLint; diagrama de prueba del MCP |
+| `01-arquitectura-general.drawio` | App Next.js, contextos y servicios externos |
+| `02-arquitectura-ia.drawio` | Texto, voz, Gemini, tools y fuentes de datos |
+| `03-modelo-er.drawio` | Dos páginas: catálogo y ventas con conversación |
+| `04-secuencia-asistente.drawio` | Consulta, aclaración, tools y persistencia del turno |
+| `05-secuencia-compra.drawio` | Confirmación, orden, actualización de stock y carrito |
+| `06-deployment-docker.drawio` | Servicios, puertos y volumen de Docker Compose |
+
+Las siete imágenes de `export/` son las exportaciones del documento técnico; el modelo de datos se divide en dos imágenes.
 
 ## MCP oficial de draw.io
 
